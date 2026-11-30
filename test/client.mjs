@@ -3877,10 +3877,15 @@ const monthParamOf = (url) => new URL(String(url), 'http://localhost').searchPar
     !text.includes('usage-bad-month') && !text.includes('month must be'), text.slice(0, 240))
   check('T010 月份错误态带重试按钮', findNodes(tree, 'tpq-usage-retry').length, 1)
   const before = usageRequests().length
+  /* 029④：这条断言的是「重试重发**失败的那一条**」，不是「那个月是 2026-11」。
+     月份行预填的是本机当前月（真实时钟），写死月份会在跨月那天假红（11-30 → 12-01 实发）。
+     改成先记下失败请求的月份再比对；预填当前月另有 T010 的两条用例钉着，覆盖不减。 */
+  const failedMonth = monthParamOf(usageRequests().at(-1)?.url)
+  ok('T010 失败的那条查询确实带合法月份', typeof failedMonth === 'string' && /^\d{4}-\d{2}$/.test(failedMonth), String(failedMonth))
   findNodes(tree, 'tpq-usage-retry')[0].props.onClick()
   ok('T010 重试重发同一条月份查询',
     usageRequests().length > before && String(usageRequests().at(-1)?.url).includes('month='))
-  check('T010 重试的仍是失败的那个月', monthParamOf(usageRequests().at(-1)?.url), '2026-11')
+  check('T010 重试的仍是失败的那个月', monthParamOf(usageRequests().at(-1)?.url), failedMonth)
 }
 
 /* T010 ⑪：英文界面走英文文案，不混中文、不带百分比。 */
@@ -5179,6 +5184,54 @@ async function mountCreditsScreen(options = {}) {
   const emptyEn = await openPanel(emptyCard, 'en-US')
   ok('029② 浮层英文：emptyReasonEn 上屏（空态说明不再中文-only）',
     emptyEn.includes('This source has no balance to show yet'), emptyEn.slice(0, 400))
+  globalThis.document.documentElement.lang = 'zh-CN'
+}
+{
+  /* 029②的第四个渲染点：徽标自己的 tooltip（title）末尾也挂来源说明。
+     浮层那三处走 fieldOf 之后，这里过去仍取中文原字段——英文界面悬停徽标会读到一行中文。
+     只在**非错误卡**上验：错误卡的 title 是「名字: 错误」，本来就不带来源那一段。 */
+  const noteCard = {
+    id: 'deepseek-balance',
+    label: 'DeepSeek 余额',
+    labelEn: 'DeepSeek balance',
+    metric: 'money',
+    unit: 'CNY',
+    remaining: 45.29,
+    items: [],
+    veracity: 'verified',
+    sourceNote: 'DeepSeek 官方 API（Bearer Key）· /user/balance',
+    sourceNoteEn: 'DeepSeek official API (Bearer key) · /user/balance',
+  }
+  const noteFetch = (card) => async (url, init) => {
+    fetchCalls.push({ url, method: init?.method ?? 'GET' })
+    if (String(url).startsWith('/token-plan-quota/usage')) return { ok: true, status: 200, json: async () => makeUsageSnapshot(7) }
+    return { ok: true, status: 200, json: async () => ({ ...SNAPSHOT, cards: [card] }) }
+  }
+  const chipTitleOf = async (card, lang) => {
+    const bundle = await loadBundle('ok', lang, noteFetch(card))
+    bundle.dom.document.documentElement.lang = lang
+    const dirStore = makeStore({ current: { provider: 'deepseek', model: 'deepseek-chat' }, routable: true, groups: [], failures: [], status: 'ready', error: null })
+    bundle.api.apply(makeCtx(bundle.registered, new Set(['conversation.input.left']), [], {
+      sessions: { list: makeStore({ current: 's1' }) },
+      modelDirectories: { directoryFor: () => ({ store: dirStore, load: async () => {} }) },
+    }))
+    resetHooks()
+    const render = () => { beginRender(); return bundle.registered[0].component() }
+    return String(findChip(await settle(render, 1)).props.title ?? '')
+  }
+  const enTitle = await chipTitleOf(noteCard, 'en-US')
+  ok('029② 徽标 tooltip 英文：来源说明取 sourceNoteEn',
+    enTitle.includes('DeepSeek official API (Bearer key)') && !enTitle.includes('DeepSeek 官方 API（Bearer Key）'), enTitle)
+  ok('029② 徽标 tooltip 英文：名字仍走 labelEn', enTitle.startsWith('DeepSeek balance'), enTitle)
+  const zhTitle = await chipTitleOf(noteCard, 'zh-CN')
+  ok('029② 徽标 tooltip 中文：来源说明仍中文',
+    zhTitle.includes('DeepSeek 官方 API（Bearer Key）') && !zhTitle.includes('DeepSeek official API (Bearer key)'), zhTitle)
+  const bareTitle = await chipTitleOf({ ...noteCard, sourceNoteEn: undefined }, 'en-US')
+  ok('029② 徽标 tooltip 英文缺 En 时回落中文（与浮层同口径）',
+    bareTitle.includes('DeepSeek 官方 API（Bearer Key）'), bareTitle)
+  const noNoteTitle = await chipTitleOf({ ...noteCard, sourceNote: undefined, sourceNoteEn: undefined }, 'en-US')
+  ok('029② 徽标 tooltip：没有来源说明就不挂那一行（不印 undefined）',
+    !noNoteTitle.includes('undefined') && !noNoteTitle.includes('Source:'), noNoteTitle)
   globalThis.document.documentElement.lang = 'zh-CN'
 }
 

@@ -2482,5 +2482,84 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
       && block6403.includes('.tpq-usage-model-cell::before{content:attr(data-label) " "}'))
 }
 
+/* ============================================ 30. 029④ 代码卫生：取数骨架 + 顺序语句
+ *
+ * 这一节钉的是**形状**，不是行为（行为由 client/host 用例钉）：
+ * ⑴ 三条取数管线共用一份骨架，别再各抄一遍序号/中止/超时/落地闸；
+ * ⑵ 嵌套三元清零（文件自定规范：顺序语句而不是嵌套三元）；
+ * ⑶ 029② 的第四个渲染点——徽标 tooltip 的来源说明也按界面语言取。
+ * 守卫没有解析器依赖，全部走文本锚点；每条都配一句"为什么"。
+ */
+{
+  const src4 = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+
+  /* ⑴ 取数骨架。 */
+  ok('029④ 三条管线共用 useSequencedFetch（序号/中止/超时/落地闸只有一份）',
+    src4.includes('function useSequencedFetch(aliveRef, timeoutMs) {'))
+  const hookBody4 = /function useSequencedFetch\(aliveRef, timeoutMs\) \{[\s\S]*?\n    \}/.exec(src4)?.[0] ?? ''
+  ok('029④ 骨架体取得到（取不到说明签名被改，本节其余断言会失去意义）', hookBody4.length > 400)
+  ok('029④ 三条管线各实例化一次，且都共用整页屏那一个 aliveRef',
+    (src4.match(/= useSequencedFetch\(aliveRef, timeoutMs\);/g) ?? []).length === 3
+      && src4.includes('const usageReq = useSequencedFetch(aliveRef, timeoutMs);')
+      && src4.includes('const officialReq = useSequencedFetch(aliveRef, timeoutMs);')
+      && src4.includes('const creditsReq = useSequencedFetch(aliveRef, timeoutMs);'))
+  /* 顺序是有意义的：先占序号 → 作废上一条 → 装新 controller → start（写 loading）→ 起超时 → 发请求。
+     start 排在 controller 之后、定时器之前，与抽骨架前三处的先后逐字一致。 */
+  const order4 = ['const seq = seqRef.current + 1;', 'cancel();', 'new AbortController()',
+    'handlers.start()', 'const timer = setTimeout(', 'return request(path,']
+    .map(t => hookBody4.indexOf(t))
+  ok('029④ 骨架内的先后顺序与抽离前一致（序号→中止→controller→start→超时→发请求）',
+    order4.every(v => v > 0) && order4.every((v, i) => i === 0 || v > order4[i - 1]), JSON.stringify(order4))
+  ok('029④ 落地闸两条出口各一份（卸载 / 已被更新的请求都不许写状态）',
+    (hookBody4.match(/if \(aliveRef\.current !== true \|\| seqRef\.current !== seq\) return;/g) ?? []).length === 2)
+  ok('029④ 两条出口都先清超时定时器（否则超时会在请求落地后补一刀 abort）',
+    (hookBody4.match(/clearTimeout\(timer\);/g) ?? []).length === 2)
+  ok('029④ 作废上一条包 try/catch（已结束的 signal 再 abort 不该掀翻整屏）',
+    hookBody4.includes('try { abortRef.current.abort(); } catch'))
+  ok('029④ 超时定时器全文件只有一处（三条管线不再各写一份）',
+    (src4.match(/\}, timeoutMs\);/g) ?? []).length === 1)
+  ok('029④ 三个 fetch 入口名与签名保留（用例与守卫按名字找它们）',
+    src4.includes('const fetchOfficial = function (target, options) {')
+      && src4.includes('function fetchCredits(options) {')
+      && src4.includes('const fetchUsage = function (target, options) {'))
+  ok('029④ 三条管线都走骨架的 run（不再自己 new AbortController）',
+    src4.includes('return officialReq.run(path, {') && src4.includes('return creditsReq.run(path, {')
+      && src4.includes('return usageReq.run(path, {')
+      && (src4.match(/new AbortController\(\)/g) ?? []).length === 1)
+  ok('029④ Credits 卸载时作废在飞请求走骨架的 cancel', src4.includes('creditsReq.cancel();'))
+  ok('029④ 传输层取 code 只有一份实现，两家各传自己的兜底码',
+    (src4.match(/function failureCode\(failure, fallback\)/g) ?? []).length === 1
+      && src4.includes('failureCode(failure, "official-upstream")')
+      && src4.includes('failureCode(failure, "credits-upstream")')
+      && (src4.match(/typeof failure\.code === "string" \? failure\.code :/g) ?? []).length === 1)
+
+  /* ⑵ 嵌套三元 → 顺序语句。九个锚点各钉一处，另配"旧写法不许回来"的反向断言。 */
+  const seq4 = [
+    ['徽标 tooltip 各段先算再拼', 'const speedNote = speed === null ?'],
+    ['重置天数二选一', 'let resetNote = "";'],
+    ['当前模型文本', 'let modelText = null;'],
+    ['图表浮层命中的桶', 'let tipBucket = null;'],
+    ['官方与本机差额的符号', 'let gapSign = "zero";'],
+    ['Credits 模型 id 三档', 'let id = "";'],
+    ['查询模式恢复优先级', 'let initialQueryMode = "days";'],
+    ['取数 key 三分支', 'let queryKey = "days:" + String(days);'],
+    ['区间副标题（保持惰性）', 'let rangeLine = "";'],
+    ['持久化 rangeMode 白名单', 'let nextRangeMode = "days";'],
+  ]
+  for (const [label, anchor] of seq4) ok('029④ 顺序语句：' + label, src4.includes(anchor), anchor)
+  ok('029④ 旧的嵌套三元写法不许回来（差额符号 / 查询模式 / rangeMode 三处抽样）',
+    !src4.includes('gapValue > 0 ? "pos" : gapValue < 0')
+      && !src4.includes('bootMonth !== null ? "month" : bootCustom !== null')
+      && !src4.includes('value.rangeMode === "month" ? "month" : value.rangeMode === "custom"'))
+  ok('029④ 区间副标题在 snapshot 为 null 时不调 usageRangeText（惰性没被抽丢）',
+    /if \(snapshot === null\) rangeLine = error !== null \? "" : copy\.usageLoading;\s*\n\s*else rangeLine = usageRangeText\(/.test(src4))
+
+  /* ⑶ 029② 的第四个渲染点：徽标 tooltip。 */
+  ok('029④ 徽标 tooltip 的来源说明按界面语言取（029② 的第四个渲染点）',
+    src4.includes('const sourceLine = typeof card.sourceNote === "string"')
+      && /const sourceLine = [^\n]*fieldOf\(card, "sourceNote"\)/.test(src4))
+  ok('029④ 徽标 tooltip 不再直接插值中文原字段', !src4.includes('${card.sourceNote}'))
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exitCode = failed === 0 ? 0 : 1

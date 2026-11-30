@@ -10,6 +10,26 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **徽标悬停提示的来源说明在英文界面仍是中文（029② 的第四个渲染点，随 029④ 一并修）**：② 把卡头 `headerTitle`、
+  `.tpq-hint`、`.tpq-note` 三处改成按界面语言取字段，漏了徽标自己的 `title`——它末尾也挂一句「来源: …」。
+  现在同样走 `fieldOf(card, "sourceNote")`（缺英文回落中文，与浮层同口径）；判断"有没有这一行"仍看中文字段在不在。
+  补 5 条客户端用例：英文取 `sourceNoteEn` / 中文仍中文 / 缺 En 回落 / 名字走 `labelEn` / 没有来源说明就不印那一行。
+- **内部结构：三条取数管线共用一份骨架 + 嵌套三元清零（029④，对外行为零变更）**：
+  ① 用量整页屏的本机 / 官方 / Credits 三条管线过去各抄一份「序号 + AbortController + 超时 + 落地闸」，
+  改一处口径要同时改三处。现在抽成同文件内的 `useSequencedFetch(aliveRef, timeoutMs)`，三处各实例化一次；
+  `fetchUsage` / `fetchOfficial` / `fetchCredits` 三个入口名与签名保留，请求时序（占序号 → 作废上一条 → 装 controller →
+  写 loading → 起超时 → 发请求）逐字不变，卸载与迟到回包的落地闸仍是两条出口各一份。传输层取错误码的两份重复三元
+  合并成纯函数 `failureCode(failure, fallback)`，两家各传自己的兜底码。
+  ② 嵌套三元：规格按逐行启发式记的是 5 处，用 acorn 解析复核（跳过嵌套函数体，与 ESLint `no-nested-ternary` 同语义）
+  实为 **18 处**，已全部改成顺序语句，复核归零。两处语义特意保住：Credits 模型 id 不多读一次 `item.id`；
+  区间副标题在 `snapshot` 为 null 时**不调** `usageRangeText`（原表达式是短路的）。
+  ③ 顺带修两条**跨月假红**（在改动前的 HEAD 上同样红，不是本轮改出来的）：客户端「重试的仍是失败的那个月」
+  改成先记下失败请求里的月份再比对（原来与「当前月」比，跨月即红；预填当前月另有两条用例钉着，覆盖不减）；
+  宿主「夹紧后按 30 天分片」改成按 `officialEarliestDayKey` 推出的相对区间（跨度恒 124 天），不再依赖今天几号，
+  并补一条「区间恒为 124 天」断言让片数不是同义反复。**没有钉系统时钟**：把 `Date.now` 往回拨会让宿主节流的
+  `lastCallAt + minIntervalMs - Date.now()` 算出十几天，测试直接挂起（实测三次超时）。
+  守卫新增第 30 节（26 条）：骨架形状与实例化次数、十个顺序语句锚点、旧嵌套写法的反向断言、徽标来源说明的取值口径。
+  三处变异实测能报：嵌套三元回潮 / 多出一条管线 / 徽标退回中文原字段。
 - **用量屏三处「读屏能读、眼睛读不了」（029③）**：这一屏的结构与无障碍一直是对的（每根柱 `role="img"` +
   含全部数字的 `aria-label`、按钮 `aria-pressed`、容器可键盘滚），缺的是**视觉可读性**。三处逐一修：
   ① **控制条**：天数输入框过去与「7 / 30 / 90」预设 chip 同在 `.tpq-usage-days` 里、同一副外观，只有

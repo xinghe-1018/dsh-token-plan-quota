@@ -450,7 +450,7 @@ Key 引用名可在 `sources` 条目里用 `bearerRef` / `cookieRef` 覆盖。
 | `id` | 必填 | 源标识，同时是缓存键和 `probe?source=` 的参数。两个条目用同一个 `id` 会共用缓存并叠成两张卡（日志会 warn），第二个请改名 |
 | `kind` | 建议写 | `single`（一次读数，不写即此值）/ `list`（多条资源列表）/ `window`（本实例实测窗口，不打网络） |
 | `label` / `labelEn` | 标题 | `label` 是卡片标题，不写时回落成该条目的 `id`。界面语言是英文时**优先读 `labelEn`**（面板卡头、多窗口计量条都算），拿不到才退回 `label`——客户端不替你翻译，想要英文标题就在条目里写 `labelEn` |
-| `sourceNote` / `sourceNoteEn` | 来源说明 | 卡头悬停提示里那句「这个数从哪来」。与 `label` 同一套口径：英文界面优先读 `sourceNoteEn`，拿不到才退回中文。宿主的 `hint` / `hintEn`（修复提示）与 `emptyReason` / `emptyReasonEn`（空态说明）也是成对发的，客户端按界面语言挑一次，**绝不自己翻译** |
+| `sourceNote` / `sourceNoteEn` | 来源说明 | 卡头悬停提示里那句「这个数从哪来」。与 `label` 同一套口径：英文界面优先读 `sourceNoteEn`，拿不到才退回中文。宿主的 `hint` / `hintEn`（修复提示）与 `emptyReason` / `emptyReasonEn`（空态说明）也是成对发的，客户端按界面语言挑一次，**绝不自己翻译**徽标自己的悬停提示（tooltip）末尾那句来源说明也按同一套口径取。 |
 | `url` | `single` / `list` | 端点。写了 `url` 即 HTTP 源；不写 `url`、也不是内置源名，则按阿里云 OpenAPI **RPC** 处理（要 `action` + `version`） |
 | `method` | HTTP | 默认 `GET` |
 | `headers` | HTTP | 追加请求头，与 `accept: application/json` 合并 |
@@ -558,16 +558,16 @@ Key 引用名可在 `sources` 条目里用 `bearerRef` / `cookieRef` 覆盖。
 
 ```bash
 npm run check                      # 下面七步一次跑完
-node test/host.mjs                 # 1088 项，离线
-node test/client.mjs               # 1427 项，假 React/DOM/fetch
-node test/guards.mjs               # 693 项，门禁自身的行为矩阵（应报 / 应放行）
+node test/host.mjs                 # 1089 项，离线
+node test/client.mjs               # 1437 项，假 React/DOM/fetch
+node test/guards.mjs               # 719 项，门禁自身的行为矩阵（应报 / 应放行）
 node scripts/check-manifest.mjs    # 清单自检（安装性、出站主机、许可证、零依赖）
 node scripts/check-docs.mjs        # README 的可核实声明必须与代码一致
 node scripts/check-refs.mjs        # 活文档里不得出现「文件:行号」引用
 node scripts/check-submission.mjs  # 插件目录站投稿条目的自检
 ```
 
-`check-docs` 不是装饰：它把「DEFAULTS 26 个键、配置表 27 行、8 个数据源、声明 8 个出站主机、测试 1088/1427 项 + guards 693 项」这些写在 README
+`check-docs` 不是装饰：它把「DEFAULTS 26 个键、配置表 27 行、8 个数据源、声明 8 个出站主机、测试 1089/1437 项 + guards 719 项」这些写在 README
 里的数字拿去和代码与实跑结果对，**数字漂了就 CI 红**（已用反向用例验证它真的会失败）。
 
 测试跨平台（临时目录取 `os.tmpdir()`，不依赖真实 `~/.dsh`），CI 跑 node 20/22 × ubuntu/windows/macos，

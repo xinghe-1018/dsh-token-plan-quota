@@ -2891,11 +2891,19 @@ function recursiveKeys(value, out = []) {
     check('008 回环：没有 total_tokens 时派生并标记', [derived.totals.tokens, derived.coverage.totalDerived], [100, true])
     mode = 'ok'
 
+    /* 029④：这条原来把终点写死成 2026-10-02，而夹紧起点 = 今天往前 5 个月 ——
+       跨月那天区间天数就变了（11-30 是 124 天 → 5 片，12-01 变成 94 天 → 4 片，假红）。
+       **不钉时钟**：宿主 throttle() 用 lastCallAt + minIntervalMs - Date.now() 算等待，
+       把 Date.now 往回拨到上个月，会让它照着"上次真实调用时刻"睡上十几天（实测整份 host 挂起）。
+       改成让终点跟着最早日走：起点被夹到 earliest、跨度恒为 124 天，于是 5 片与今天几号无关。 */
     const earliestNow = officialEarliestDayKey({ now: Date.now(), monthsBack: 5 })
-    const clampedAsk = await ask({ from: '2026-01-01', to: '2026-10-02' })
+    const [clampY, clampM, clampD] = earliestNow.split('-').map(Number)
+    const clampTo = dayKey(new Date(clampY, clampM - 1, clampD + 123).getTime())
+    const clampedAsk = await ask({ from: '2026-01-01', to: clampTo })
     check('008 回环：早于官方最早日被夹紧，并把被夹掉的起点报出来',
       [clampedAsk.coverage.clampedFrom, clampedAsk.range.from], ['2026-01-01', earliestNow])
     ok('008 回环：夹紧后的 from 早于请求的 from', clampedAsk.range.from > '2026-01-01')
+    check('008 回环：夹紧后区间恒为 124 天（含首尾）', clampedAsk.range.days, 124)
     check('008 回环：夹紧后按 30 天分片（124 天 → 5 片）', clampedAsk.coverage.chunks, 5)
 
     const before = seen.length

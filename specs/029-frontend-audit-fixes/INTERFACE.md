@@ -74,9 +74,25 @@
 
 ## ④ 内部结构（对外零变更）
 
-三条取数管线抽成同文件内 hook，签名与返回形状在实现时钉住；DOM、文案、类名、路由、配置键均不变。
+**取数骨架**：`useSequencedFetch(aliveRef, timeoutMs)` 是同文件内的 hook，返回 `{ run, cancel }`。
+`run(path, handlers)` 的时序钉死为：占序号 → `cancel()` 作废上一条 → 新建 `AbortController` →
+`handlers.start?.()`（写 loading）→ 起 `setTimeout(timeoutMs)` → 发请求。两条落地出口（then / catch）都先
+`clearTimeout` 再过「组件仍活着 **且** 序号仍是本次」这道闸，然后分别调 `handlers.payload` / `handlers.failure`。
+`start` 这一步存在的理由：官方与 Credits 原本就是在 controller 装好之后、定时器起之前写 loading 的，
+没有这个回调就会把先后顺序改掉。三条管线各实例化一次（`usageReq` / `officialReq` / `creditsReq`），
+共用整页屏那一个 `aliveRef`；`fetchUsage` / `fetchOfficial` / `fetchCredits` 的函数名、签名与调用点数量不变
+（用例与守卫按名字找它们）。传输层取错误码合并成纯函数 `failureCode(failure, fallback)`。
+
+**顺序语句**：嵌套三元清零。规格记的 5 处是逐行启发式的低估，acorn 复核（跳过嵌套函数体）实为 18 处。
+改写时保住两处语义：Credits 模型 id 不多读一次 `item.id`；区间副标题在 `snapshot === null` 时不调用
+`usageRangeText`（原表达式短路）。
+
+**② 的第四个渲染点**：徽标 `title` 末尾的来源说明改走 `fieldOf(card, "sourceNote")`。判断「有没有这一行」
+仍看 `typeof card.sourceNote === "string"`，取值才按界面语言挑——与浮层三处同口径（缺英文回落中文）。
+
+DOM、文案、类名、路由、配置键均不变。
 
 ## 计数
 
 - 依赖、路由、配置键、出站主机均不变。
-- COPY 键数：②不新增客户端 COPY 键（英文文案由宿主随卡片发来）；③新增四个（`usageDaysField` / `usagePresetLabel` / `usageColModel` / `usageColTotal`），中英各一。
+- COPY 键数：②不新增客户端 COPY 键（英文文案由宿主随卡片发来）；③新增四个（`usageDaysField` / `usagePresetLabel` / `usageColModel` / `usageColTotal`），中英各一；④不新增（纯内部结构 + 一处取值口径）。

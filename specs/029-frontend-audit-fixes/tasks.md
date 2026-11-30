@@ -25,12 +25,13 @@
 - [x] 14b. ③ 真浏览器复测四个宽度（1280 / 900 / 640 / 390）：表头与行 x 对齐、刻度 y 与网格线对齐、无横向溢出。
       做法：仓库离线假 React harness 产真实组件树 → 序列化 HTML + bundle 真 CSS → headless Edge CDP
       `Emulation.setDeviceMetricsOverride` 量测/截图（`--window-size` 不等于视口宽，Windows 有最小窗宽，别用它拍窄屏）。
-- [ ] 15. 重拍截图：② 改了英文三连图的卡数（补回第三张），③ 改了用量屏视觉，⑤ 把浮层底栏下移 12px（锚定态）
-      —— **做完一起重拍一次**，避免连着几次驱动用户的活 GUI。在重拍之前 `docs/images/` 的英文三连图相对夹具是旧的、
-      用量屏与浮层两组图相对当前视觉是旧的（已知、已记）。
-      **当前受阻**：`scripts/shots/make-shots.mjs` 要从活宿主 fetch 客户端 bundle，而当前 GUI
-      `http://127.0.0.1:57871` 的 `GET /` 回 401（`dsh web authentication required`）。没有一次性 token 就驱动不了；
-      不去翻用户凭据、不另起服务器。等用户给出可用的带 token URL（或本人重开 GUI）再拍。
+- [x] 15. 重拍截图：中英各 15 张 PNG + ① GIF 全部重拍（独立 profile `tpq-shots` + 带 token URL，不驱动用户活 GUI）。
+      英文套补回 `state-no-history.png`（② 起夹具中英双发，`zhOnly` 闸删除）。
+      顺带修好造图脚本自 024/022/023 起就必然失败的历史断言：官方块细分行、Credits 禁令未剔除脚注与换算卡、
+      ⑮ 脚注 needles、⑰⑱ 已删节点、⑱ 块根改 `[data-usage-single-model]`；以及两处环境断点：
+      宿主 0.2.2-rc.5 已无 fixture 模式（模型目录改由 profile 的 `llm-pi-ai.providers` 声明，`apiKeyEnv` 解析不到就不进选择器）、
+      Edge `--lang` 只管首屏、重载后回落系统语言（`cdp.mjs` 补 `--accept-lang`）。`scripts/shots/README.md` 同步改写。
+      验收：`npm run check` 全绿（host 1089 / client 1440 / guards 727 + manifest / docs / refs / submission）。
 
 - [x] 16. ⑤（实机追加 m02172）徽标浮层底栏色差：取证 → 玻璃皮肤插件把 `--dsw-alias-bg-overlay` 改写成
       `color-mix(…, transparent)`，底栏再刷一遍同一令牌 = 二次合成。改成结构分离：内容进 `.tpq-scroll`，

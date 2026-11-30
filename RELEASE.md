@@ -42,6 +42,20 @@ git ls-remote --tags origin               # 确认 v0.2.0 … v0.4.1 都在
 远端别名 `github.com-new` 已在 `~/.ssh/config` 指向 `~/.ssh/id_ed25519_ghnew`，
 所以直接 push 即可（不需要 HTTPS 凭据）。
 
+中继间歇性全挂时的直连 fallback（2026-12-01 实发：`Connection closed by ::1 port 22` 与
+`Connection closed by 127.0.0.1 port 22` 同时出现，FastGithub 进程活着但上游不通，重试无效）：
+本机 DNS 已被中继劫持到 loopback（连 `Resolve-DnsName -Server 223.5.5.5` 都回 loopback），
+真 IP 走 DoH 取：`https://dns.alidns.com/resolve?name=ssh.github.com&type=A`。然后
+
+```bash
+GIT_SSH_COMMAND="D:/Git/usr/bin/ssh.exe -o HostName=<ssh.github.com 真 IP> -p 443 \
+  -o HostKeyAlias=ssh.github.com -o StrictHostKeyChecking=accept-new" \
+  git push --atomic origin HEAD:main vX.Y.Z
+```
+
+GitHub 在 443 上提供同一套 ssh 服务；`HostKeyAlias` 让 known_hosts 仍按域名记键（首连会新增一条
+`ssh.github.com`）。2026-12-01 的 v0.6.2 就是这条路推上去的，publish CI 随后绿。
+
 ## 2. 加 `dsh-plugin` topic（官方认可的发现机制）
 
 DSH 主仓不接受外部 PR，官方对插件作者的唯一要求就是这一行（`deepseek-harness/CONTRIBUTING.md` L13-15）。

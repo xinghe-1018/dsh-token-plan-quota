@@ -216,6 +216,9 @@ Two invariants:
 - Visuals: a ghost control with no border, no status dot and no emoji - **the gradient balance bar is the
   status** (≥70% green, 40-70% blue, <40% orange→red); "official / measured" pills mark the tier; its own font
   stack (Geist Variable + Noto Sans SC, system fallback offline) with monospace reserved for identifiers;
+  numeric rows all use `font-variant-numeric:lining-nums tabular-nums` (029 made the whole file use the
+  space-separated form - a comma makes the entire declaration invalid and the computed value falls back to
+  `normal`, so tabular figures never applied and the badge shifted sideways on every refresh);
   every animation respects `prefers-reduced-motion`.
 - `panelScope: current` (default) lists only the current provider's cards; set `"all"` to see every source.
 - **"Measured" has exactly one meaning in this document**: a number computed from the local ledger, never an
@@ -649,7 +652,7 @@ see [`SECURITY.md`](https://github.com/xinghe-1018/dsh-token-plan-quota/blob/mai
 npm run check                       # all seven steps below
 node test/host.mjs                  # 1073 assertions, offline
 node test/client.mjs                # 1393 assertions, fake React/DOM/fetch
-node test/guards.mjs                # 651 assertions: behaviour matrices of the gates themselves
+node test/guards.mjs                # 657 assertions: behaviour matrices of the gates themselves
 node scripts/check-manifest.mjs     # manifest self-check (installability, outbound hosts, license, zero deps)
 node scripts/check-docs.mjs         # every verifiable claim in the READMEs must match the code
 node scripts/check-refs.mjs         # living docs must not cite "file:line" locations
@@ -657,7 +660,7 @@ node scripts/check-submission.mjs   # directory-submission entry self-check
 ```
 
 `check-docs` is not decoration: it takes the numbers written in these READMEs - "26 DEFAULTS keys, a 27-row
-config table, 8 sources, 8 declared outbound hosts, 1073/1393 tests plus 651 guards assertions" - and checks them against
+config table, 8 sources, 8 declared outbound hosts, 1073/1393 tests plus 657 guards assertions" - and checks them against
 the code and a real test run, so a drifting number turns CI red (verified with a deliberately broken copy that it does
 fail).
 

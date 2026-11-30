@@ -2303,5 +2303,34 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
       .every(name => existsSync(join(ROOT, 'specs', '027-night-note-wording', name))))
 }
 
+/* ── 第 29 节：前端审计四批修复（spec 029）────────────────────────────────────
+ * ① `font-variant-numeric` 只接受**空格分隔**。逗号写法会让整条声明作废、计算值回落
+ * `normal`（headless Edge 实测），于是等宽数字从未生效：同一字体栈 13px 下同长度数字串
+ * 宽度极差 8.33px，徽标 `.tpq-num` 是 flex:none 且无 min-width 兜底，每刷新一次横向抖一下。
+ * 文件里曾有 18 处逗号写法，而 1633 行的注释早就写明了这件事——只修新规则、没扫旧规则。
+ * 这里钉住"零残留"，并证明检查器对逗号写法真的会报（应报用例在场）。 */
+{
+  const src29 = readFileSync(join(ROOT, 'lib', 'client.js'), 'utf8')
+  /* 只认属性值里的逗号分隔；`font-variant-numeric:normal` 等其它合法值不报。 */
+  const commaNumeric = (text) => /font-variant-numeric\s*:[^;}]*,/.test(text)
+  ok('029① 检查器应报：逗号分隔的 font-variant-numeric',
+    commaNumeric('a{font-variant-numeric:lining-nums,tabular-nums}')
+      && commaNumeric('a{font-variant-numeric: lining-nums, tabular-nums;}'))
+  ok('029① 检查器应放行：空格分隔 / 单值 / 无关属性',
+    !commaNumeric('a{font-variant-numeric:lining-nums tabular-nums}')
+      && !commaNumeric('a{font-variant-numeric:tabular-nums}')
+      && !commaNumeric('a{font-variant-numeric:normal}')
+      && !commaNumeric('a{font-family:"Geist Variable","Noto Sans SC Variable"}'))
+  ok('029① lib/client.js 逗号写法零残留', !commaNumeric(src29))
+  ok('029① 文件头注释的示范写法也已改对（不许教错写法）',
+    !src29.includes('lining-nums,tabular-nums'))
+  const decls29 = src29.match(/font-variant-numeric:[^;}\n]*/g) || []
+  ok('029① 全部 font-variant-numeric 声明都是空格分隔的 lining+tabular',
+    decls29.length >= 26 && decls29.every(d => d.trim() === 'font-variant-numeric:lining-nums tabular-nums'))
+  ok('029① 徽标数字与卡片大值这两条关键规则在场',
+    /\.tpq-num\{font-variant-numeric:lining-nums tabular-nums;/.test(src29)
+      && /\.tpq-big\{[^}]*font-variant-numeric:lining-nums tabular-nums/.test(src29))
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exitCode = failed === 0 ? 0 : 1

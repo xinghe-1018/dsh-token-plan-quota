@@ -182,6 +182,8 @@ dsh plugin --profile web add ./dsh-token-plan-quota        # 本地目录
   而且靠选择器识别宿主输入区必然漏（线上产物里连 `data-composer-card` 都不存在）。
 - 视觉：幽灵小控件，无边框、无状态圆点、无表情符号，**余量渐变条即状态**（≥70% 绿、40–70% 蓝、<40% 橙→红）；
   「官方／实测」药丸标档级；字体自成一套（Geist Variable + Noto Sans SC，断网落系统栈），等宽只留给标识串；
+  数字行一律 `font-variant-numeric:lining-nums tabular-nums`（029 起全仓库统一空格分隔——逗号写法会让整条声明
+  作废、计算值回落 `normal`，等宽数字于是从未生效，徽标每刷新一次横向抖一下）；
   所有动效尊重 `prefers-reduced-motion`。
 - `panelScope: current`（默认）只列当前模型供应商的卡；想全看设 `"all"`。
 - **"实测"在本文只有一个意思**：本地账本算出来的数，不是官方余量。它出现在三处——明细里的「本实例实测用量」块
@@ -549,14 +551,14 @@ Key 引用名可在 `sources` 条目里用 `bearerRef` / `cookieRef` 覆盖。
 npm run check                      # 下面七步一次跑完
 node test/host.mjs                 # 1073 项，离线
 node test/client.mjs               # 1393 项，假 React/DOM/fetch
-node test/guards.mjs               # 651 项，门禁自身的行为矩阵（应报 / 应放行）
+node test/guards.mjs               # 657 项，门禁自身的行为矩阵（应报 / 应放行）
 node scripts/check-manifest.mjs    # 清单自检（安装性、出站主机、许可证、零依赖）
 node scripts/check-docs.mjs        # README 的可核实声明必须与代码一致
 node scripts/check-refs.mjs        # 活文档里不得出现「文件:行号」引用
 node scripts/check-submission.mjs  # 插件目录站投稿条目的自检
 ```
 
-`check-docs` 不是装饰：它把「DEFAULTS 26 个键、配置表 27 行、8 个数据源、声明 8 个出站主机、测试 1073/1393 项 + guards 651 项」这些写在 README
+`check-docs` 不是装饰：它把「DEFAULTS 26 个键、配置表 27 行、8 个数据源、声明 8 个出站主机、测试 1073/1393 项 + guards 657 项」这些写在 README
 里的数字拿去和代码与实跑结果对，**数字漂了就 CI 红**（已用反向用例验证它真的会失败）。
 
 测试跨平台（临时目录取 `os.tmpdir()`，不依赖真实 `~/.dsh`），CI 跑 node 20/22 × ubuntu/windows/macos，

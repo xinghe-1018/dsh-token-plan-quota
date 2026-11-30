@@ -10,6 +10,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **等宽数字从未生效：`font-variant-numeric` 逗号写法（029①）**：`lib/client.js` 里 26 处
+  `font-variant-numeric` 有 18 处写成 `lining-nums,tabular-nums`。该属性只接受**空格分隔**，逗号让整条声明
+  作废——headless Edge 实测 `getComputedStyle` 得 `normal`。后果不是少个装饰：用文件自带字体栈、13px 量同长度
+  数字串，`111.1` 宽 22.53px 而 `888.8` 宽 30.86px，**极差 8.33px**；徽标 `.tpq-num` 是 `flex:none` 且无
+  `min-width` 兜底，每刷新一次横向抖一下，正是文件头写明要避免的事。空格写法下极差为 0。
+  中招的包括徽标数字、卡片大值 `.tpq-big`、模型用量 `.tpq-usage-model-tokens`、官方读数
+  `.tpq-usage-official-value` 等 18 条。`.tpq-usage-tip` 上方的注释早就写明了这件事，但当时只修了新写的那一条、
+  没回头扫旧规则。本轮 19 处（含文件头注释的示范写法）统一改空格。纯 CSS 语法修正：DOM、文案、类名、路由、
+  配置键、出站主机、依赖全不变。测试：宿主 1073 不变、客户端 1393 不变、guards 651 → 657（新增第 29 节，
+  含检查器的应报 / 应放行双向用例）。方案见 `specs/029-frontend-audit-fixes/`。
+
 - **README 截图夹具对齐宿主真值（028）**：重拍①徽标 GIF 与②③④⑤⑥⑦（zh）/①②③④⑤⑥（en）。
   修三处夹具漂移：控制台卡标签由「千问 Token Plan」/ "Qwen Token Plan" 改为宿主 preset 真值
   「Token Plan 余量」/ "Token Plan quota"（lib/index.js:1383-1384）；三连图⑥由合成卡

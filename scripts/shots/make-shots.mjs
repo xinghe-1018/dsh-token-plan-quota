@@ -750,8 +750,9 @@ async function main() {
       { shot: 5, file: 'state-deepseek-balance.png', to: null },
       // from 给候选数组：默认模型的显示名随本体版本变（V41 / V4.1 / V4 三种写法都见过）。
       { shot: 6, file: 'state-token-plan-credits.png', to: 'Qwen3.8 Flash', from: ['DeepSeek-V41-Flash', 'DeepSeek-V4.1-Flash', 'DeepSeek-V4-Flash'], chip: 'Token Plan' },
-      // zhOnly：那张卡的说明文字宿主只发中文，英文界面下也是 —— 英文套宁可少一张。
-      { shot: 7, file: 'state-no-history.png', to: 'MiniMax-M3', from: ['Qwen3.8 Flash', 'Qwen3.8-Flash'], chip: 'minimax-cn', zhOnly: true },
+      // 029②：那张卡的说明文字宿主现在中英双发（emptyReason / emptyReasonEn），
+      // 英文套不再缺第三张 —— 原来的 zhOnly 闸随之撤掉。
+      { shot: 7, file: 'state-no-history.png', to: 'MiniMax-M3', from: ['Qwen3.8 Flash', 'Qwen3.8-Flash'], chip: 'minimax-cn' },
     ]
     for (const step of chain) {
       if (step.zhOnly === true && langKey !== 'zh') {
@@ -815,13 +816,14 @@ async function main() {
      * 官方账号侧对照块（spec 008）就绪断言：008 起每次本机快照成功都会再请求 usage-official，
      * 并把对照条渲染在柱图卡下面。任何用量场景拍之前都要过这一关 —— 少了它，图里要么缺一块，
      * 要么是「官方取不到」的错误态，而截图本身看不出来。
-     * 三格数字必须是纯整数（INTERFACE §3.2：无千分位），细分行与说明段非空；块内不许出现 % / Credits。
+     * 三格数字必须是纯整数（INTERFACE §3.2：无千分位），说明段非空；块内不许出现 % / Credits。
+     * 024（713914f）撤掉了官方四项细分行，这里原来还断言它在 —— 造图脚本从那次起就跑不动了，随本次重拍订正。
      */
     const officialReady = async label => {
       const wait = '(() => { const b = document.querySelector("[data-usage-official]"); if (b === null) return false; const neg = b.querySelector("[data-usage-official-error]"); if (neg !== null) return true; const v = b.querySelector("[data-usage-official-local] .tpq-usage-official-value"); return b.getAttribute("data-stale") === "0" && v !== null && (v.textContent || "").trim() !== "" })()'
       await page.waitFor(wait, { timeoutMs: 25_000, label: label + ' 官方账号侧对照块' })
       await sleep(300)
-      const probe = '(() => { const box = document.querySelector("[data-usage-official]"); if (box === null) return { ok: false, why: "missing" }; const val = s => { const n = box.querySelector(s + " .tpq-usage-official-value"); return n === null ? null : (n.textContent || "").trim() }; const errEl = box.querySelector("[data-usage-official-error]"); const loadEl = box.querySelector("[data-usage-official-loading]"); const splitEl = box.querySelector("[data-usage-official-split]"); const noteEl = box.querySelector(".tpq-usage-official-note"); const r = box.getBoundingClientRect(); let sc = box.parentElement; while (sc !== null && sc !== document.scrollingElement && !(sc.scrollHeight > sc.clientHeight + 2)) sc = sc.parentElement; const text = (box.innerText || ""); return { ok: true, stale: box.getAttribute("data-stale"), err: errEl === null ? "" : (errEl.textContent || "").trim(), loading: loadEl !== null, cells: { official: val("[data-usage-official-official]"), local: val("[data-usage-official-local]"), gap: val("[data-usage-official-gap]") }, split: splitEl === null ? "" : (splitEl.textContent || "").trim(), note: noteEl === null ? "" : (noteEl.textContent || "").trim(), percent: text.indexOf("%") >= 0, credits: text.indexOf("Credits") >= 0, rect: { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) }, vh: innerHeight, scrollTop: sc === null ? 0 : Math.round(sc.scrollTop) } })()'
+      const probe = '(() => { const box = document.querySelector("[data-usage-official]"); if (box === null) return { ok: false, why: "missing" }; const val = s => { const n = box.querySelector(s + " .tpq-usage-official-value"); return n === null ? null : (n.textContent || "").trim() }; const errEl = box.querySelector("[data-usage-official-error]"); const loadEl = box.querySelector("[data-usage-official-loading]"); const noteEl = box.querySelector(".tpq-usage-official-note"); const r = box.getBoundingClientRect(); let sc = box.parentElement; while (sc !== null && sc !== document.scrollingElement && !(sc.scrollHeight > sc.clientHeight + 2)) sc = sc.parentElement; const text = (box.innerText || ""); return { ok: true, stale: box.getAttribute("data-stale"), err: errEl === null ? "" : (errEl.textContent || "").trim(), loading: loadEl !== null, cells: { official: val("[data-usage-official-official]"), local: val("[data-usage-official-local]"), gap: val("[data-usage-official-gap]") }, note: noteEl === null ? "" : (noteEl.textContent || "").trim(), percent: text.indexOf("%") >= 0, credits: text.indexOf("Credits") >= 0, rect: { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) }, vh: innerHeight, scrollTop: sc === null ? 0 : Math.round(sc.scrollTop) } })()'
       const state = await page.evaluate(probe)
       if (state === null || state.ok !== true) throw new Error(label + '：官方账号侧对照块不存在（[data-usage-official] 缺失），官方请求没发或渲染被关掉，不拍')
       if (state.loading === true) throw new Error(label + '：官方对照块还在 loading，不拍')
@@ -832,7 +834,7 @@ async function main() {
         const num = Number(String(raw === null ? '' : raw).replace(/[^0-9-]/g, ''))
         if (raw === null || String(raw).trim() === '' || !Number.isFinite(num)) throw new Error(label + '：官方对照块「' + key + '」格不是数字（' + raw + '），不拍')
       }
-      if (state.split === '' || state.note === '') throw new Error(label + '：官方对照块缺细分行或说明段，不拍')
+      if (state.note === '') throw new Error(label + '：官方对照块缺说明段，不拍')
       if (state.percent === true) throw new Error(label + '：官方对照块出现百分比（%），不拍')
       if (state.credits === true) throw new Error(label + '：官方对照块出现 Credits，不拍')
       console.log('  官方对照就绪（' + label + '）：' + JSON.stringify(state.cells) + '；块 top ' + state.rect.top + ' / bottom ' + state.rect.bottom + ' / 高 ' + state.rect.h + '；视口 ' + state.vh + '；scrollTop ' + state.scrollTop)
@@ -990,7 +992,7 @@ async function main() {
         const waitOfficial = '(() => { const root = document.querySelector("[data-usage-official]"); if (root === null) return false; const val = s => { const n = root.querySelector(s + " .tpq-usage-official-value"); if (n === null) return false; const t = (n.textContent || "").trim(); return t !== "" && Number.isFinite(Number(t)) }; return root.getAttribute("data-stale") === "0" && val("[data-usage-official-official]") && val("[data-usage-official-local]") && val("[data-usage-official-gap]") })()'
         await page.waitFor(waitOfficial, { timeoutMs: 25_000, label: '官方账号侧对照（三格数字）' })
         await sleep(400)
-        const cells = await page.evaluate('(() => { const root = document.querySelector("[data-usage-official]"); if (root === null) return null; const val = s => { const n = root.querySelector(s + " .tpq-usage-official-value"); return n === null ? null : (n.textContent || "").trim() }; const split = root.querySelector("[data-usage-official-split]"); const note = root.querySelector(".tpq-usage-official-note"); const gapCell = root.querySelector("[data-usage-official-gap]"); return { official: val("[data-usage-official-official]"), local: val("[data-usage-official-local]"), gap: val("[data-usage-official-gap]"), gapSign: gapCell === null ? null : gapCell.getAttribute("data-sign"), split: split === null ? null : (split.textContent || "").trim(), note: note === null ? null : (note.textContent || "").trim() } })()')
+        const cells = await page.evaluate('(() => { const root = document.querySelector("[data-usage-official]"); if (root === null) return null; const val = s => { const n = root.querySelector(s + " .tpq-usage-official-value"); return n === null ? null : (n.textContent || "").trim() }; const note = root.querySelector(".tpq-usage-official-note"); const gapCell = root.querySelector("[data-usage-official-gap]"); return { official: val("[data-usage-official-official]"), local: val("[data-usage-official-local]"), gap: val("[data-usage-official-gap]"), gapSign: gapCell === null ? null : gapCell.getAttribute("data-sign"), note: note === null ? null : (note.textContent || "").trim() } })()')
         if (cells === null) throw new Error('官方对照块读不到（[data-usage-official] 缺失），不拍')
         const toInt = text => { const num = Number(String(text === null ? '' : text).replace(/[^0-9-]/g, '')); return Number.isFinite(num) ? num : null }
         const gotOfficial = toInt(cells.official)
@@ -1000,11 +1002,8 @@ async function main() {
         if (String(cells.gap).replace(/\s+/g, '') !== gapText) throw new Error('差额格「' + cells.gap + '」应为「' + gapText + '」（官方 − 本机），不拍')
         const expectSign = expectGap > 0 ? 'pos' : expectGap < 0 ? 'neg' : 'zero'
         if (cells.gapSign !== expectSign) throw new Error('差额格的 data-sign 是「' + cells.gapSign + '」，应为「' + expectSign + '」，不拍')
-        const splitNumbers = (String(cells.split === null ? '' : cells.split).match(/-?[0-9]+/g) || []).map(Number).sort((a, b) => a - b)
-        const expectSplit = [Math.round(Number(officialFixture.totals.input)), Math.round(Number(officialFixture.totals.cacheRead)), Math.round(Number(officialFixture.totals.output))].sort((a, b) => a - b)
-        if (splitNumbers.length !== 3 || splitNumbers.some((value, index) => value !== expectSplit[index])) {
-          throw new Error('官方四项细分「' + cells.split + '」与 fixture 的 input/cacheRead/output ' + JSON.stringify(expectSplit) + ' 不一致，不拍')
-        }
+        // 024 撤掉了官方四项细分行（input/cacheRead/output 不再上屏），原来的三数比对随之删除；
+        // 官方口径仍由下面的说明段 needles 钉住（输入侧已含缓存读取、两项不相加）。
         const noteNeedles = langKey === 'zh' ? ['其他设备', '缓存读取', '不相加'] : ['other devices', 'cache reads', 'do not add']
         for (const needle of noteNeedles) {
           if (!String(cells.note === null ? '' : cells.note).includes(needle)) {
@@ -1012,16 +1011,17 @@ async function main() {
           }
         }
         /*
-         * 口径：012 起屏上允许出现百分比 —— 只有构成比与命中率走白名单段，且它们的值由 ⑮ 逐格复算；
+         * 口径：014/023 起 Credits 换算卡与单模型测算合法含 Credits，按子树剔除后再查其余部分。
+         * 012 起屏上允许出现百分比 —— 只有构成比与命中率走白名单段，且它们的值由 ⑮ 逐格复算；
          * 这里不再整屏禁 %（旧的一刀切会把合法的「占 57%」判成错图）。「Credits」仍只允许出现在脚注
          * （006 起脚注原文就有"不折算 Credits"），所以只扫 Credits。
          */
-        const banned = await page.evaluate('(() => { const root = document.querySelector(".tpq-usage"); if (root === null) return null; const notes = root.querySelector(".tpq-usage-notes"); const notesText = notes === null ? "" : (notes.innerText || ""); const body = (root.innerText || "").replace(notesText, ""); return { credits: body.indexOf("Credits") >= 0 } })()')
+        const banned = await page.evaluate('(() => { const root = document.querySelector(".tpq-usage"); if (root === null) return null; const drop = function (text, sel) { const n = root.querySelector(sel); const t = n === null ? "" : (n.innerText || ""); return t === "" ? text : text.split(t).join("") }; let body = drop(root.innerText || "", ".tpq-usage-notes"); body = drop(body, ".tpq-usage-credits"); body = drop(body, "[data-usage-credits-modelpick]"); return { credits: body.indexOf("Credits") >= 0 } })()')
         if (banned === null) throw new Error('量不到用量统计屏，不拍')
-        if (banned.credits === true) throw new Error('官方对照屏（脚注以外）出现 Credits，不拍')
+        if (banned.credits === true) throw new Error('官方对照屏（脚注与 Credits 换算卡以外）出现 Credits，不拍')
         await frameUsage('官方对照块')
         save('usage-official-2d.png', await page.shot({}))
-        console.log('  官方对照：官方 ' + expectOfficial + ' / 本机 ' + expectLocal + ' / 差额 ' + gapText + '；细分 ' + cells.split)
+        console.log('  官方对照：官方 ' + expectOfficial + ' / 本机 ' + expectLocal + ' / 差额 ' + gapText)
       }
 
       /*
@@ -1042,7 +1042,7 @@ async function main() {
         if (reapplied !== true) throw new Error('找不到自定义区间的「查询」按钮（data-usage-apply），拍不了官方失败态')
         await page.waitFor('document.querySelector("[data-usage-official] [data-usage-official-error]") !== null', { timeoutMs: 25_000, label: '官方失败态' })
         await sleep(400)
-        const errorState = await page.evaluate('(() => { const blk = document.querySelector("[data-usage-official]"); if (blk === null) return null; const digits = (blk.innerText || "").match(/[0-9]/g); return { hasError: blk.querySelector("[data-usage-official-error]") !== null, hasRetry: blk.querySelector("[data-usage-official-retry]") !== null, cells: blk.querySelectorAll("[data-usage-official-official],[data-usage-official-local],[data-usage-official-gap],[data-usage-official-split]").length, digits: digits === null ? 0 : digits.length, text: (blk.innerText || "").trim() } })()')
+        const errorState = await page.evaluate('(() => { const blk = document.querySelector("[data-usage-official]"); if (blk === null) return null; const digits = (blk.innerText || "").match(/[0-9]/g); return { hasError: blk.querySelector("[data-usage-official-error]") !== null, hasRetry: blk.querySelector("[data-usage-official-retry]") !== null, cells: blk.querySelectorAll("[data-usage-official-official],[data-usage-official-local],[data-usage-official-gap]").length, digits: digits === null ? 0 : digits.length, text: (blk.innerText || "").trim() } })()')
         if (errorState === null) throw new Error('官方失败态读不到块，不拍')
         if (errorState.hasError !== true || errorState.hasRetry !== true) throw new Error('官方失败态缺 [data-usage-official-error] 或重试按钮，不拍')
         if (errorState.cells !== 0) throw new Error('官方失败态还留着 ' + errorState.cells + ' 个数字格，不拍')
@@ -1118,9 +1118,9 @@ async function main() {
       const monthChip = await page.evaluate("(() => { const b = document.querySelector('[data-usage-preset=\"month\"]'); return b !== null && b.getAttribute('data-active') === '1' && b.getAttribute('aria-pressed') === 'true' })()")
       if (monthChip !== true) throw new Error('「月份」chip 没有处于选中态（data-active/aria-pressed 不对），不拍')
       /* 口径同 ⑪：012 起构成比与命中率允许出现 %（值由 ⑮ 复算），这里只查脚注以外的 Credits。 */
-      const monthBanned = await page.evaluate("(() => { const root = document.querySelector('.tpq-usage'); if (root === null) return null; const notes = root.querySelector('.tpq-usage-notes'); const notesText = notes === null ? '' : (notes.innerText || ''); const body = (root.innerText || '').split(notesText).join(''); return { credits: body.indexOf('Credits') >= 0 } })()")
+      const monthBanned = await page.evaluate("(() => { const root = document.querySelector('.tpq-usage'); if (root === null) return null; const notes = root.querySelector('.tpq-usage-notes'); const notesText = notes === null ? '' : (notes.innerText || ''); const drop = function (text, sel) { const n = root.querySelector(sel); const t = n === null ? '' : (n.innerText || ''); return t === '' ? text : text.split(t).join('') }; let body = drop(root.innerText || '', '.tpq-usage-notes'); body = drop(body, '.tpq-usage-credits'); body = drop(body, '[data-usage-credits-modelpick]'); return { credits: body.indexOf('Credits') >= 0 } })()")
       if (monthBanned === null) throw new Error('量不到用量统计屏，不拍')
-      if (monthBanned.credits === true) throw new Error('按月屏（脚注以外）出现 Credits，不拍')
+      if (monthBanned.credits === true) throw new Error('按月屏（脚注与 Credits 换算卡以外）出现 Credits，不拍')
       await officialReady('按月 ' + month)
 
       /*
@@ -1251,7 +1251,7 @@ async function main() {
       await page.moveMouse(centerX, centerY)
       await page.waitFor("document.querySelector('[data-usage-tip]') !== null", { timeoutMs: 6_000, label: '⑭ 悬停浮层' })
       await sleep(300)
-      const tip = await page.evaluate("(() => { const tips = document.querySelectorAll('[data-usage-tip]'); const tip = tips.length > 0 ? tips[0] : null; const txt = sel => { const n = tip === null ? null : tip.querySelector(sel); return n === null ? null : (n.textContent || '').trim() }; const r = tip === null ? null : tip.getBoundingClientRect(); const root = document.querySelector('.tpq-usage'); const notes = root === null ? null : root.querySelector('.tpq-usage-notes'); const notesText = notes === null ? '' : (notes.innerText || ''); const body = root === null ? '' : (root.innerText || '').split(notesText).join(''); return { count: tips.length, notesLen: notesText.trim().length, index: tip === null ? null : tip.getAttribute('data-usage-tip-index'), role: tip === null ? null : tip.getAttribute('role'), ariaHidden: tip === null ? null : tip.getAttribute('aria-hidden'), range: txt('[data-usage-tip-range]'), tokens: txt('[data-usage-tip-tokens]'), input: txt('[data-usage-tip-input]'), output: txt('[data-usage-tip-output]'), cacheRead: txt('[data-usage-tip-cache-read]'), cacheWrite: txt('[data-usage-tip-cache-write]'), calls: txt('[data-usage-tip-calls]'), rect: r === null ? null : { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), width: Math.round(r.width), height: Math.round(r.height) }, vw: innerWidth, vh: innerHeight, percent: body.indexOf('%') >= 0, credits: body.indexOf('Credits') >= 0 } })()")
+      const tip = await page.evaluate("(() => { const tips = document.querySelectorAll('[data-usage-tip]'); const tip = tips.length > 0 ? tips[0] : null; const txt = sel => { const n = tip === null ? null : tip.querySelector(sel); return n === null ? null : (n.textContent || '').trim() }; const r = tip === null ? null : tip.getBoundingClientRect(); const root = document.querySelector('.tpq-usage'); const notes = root === null ? null : root.querySelector('.tpq-usage-notes'); const notesText = notes === null ? '' : (notes.innerText || ''); const drop = function (text, sel) { const n = root === null ? null : root.querySelector(sel); const t = n === null ? '' : (n.innerText || ''); return t === '' ? text : text.split(t).join('') }; let body = root === null ? '' : (root.innerText || ''); body = drop(body, '.tpq-usage-notes'); body = drop(body, '.tpq-usage-credits'); body = drop(body, '[data-usage-credits-modelpick]'); return { count: tips.length, notesLen: notesText.trim().length, index: tip === null ? null : tip.getAttribute('data-usage-tip-index'), role: tip === null ? null : tip.getAttribute('role'), ariaHidden: tip === null ? null : tip.getAttribute('aria-hidden'), range: txt('[data-usage-tip-range]'), tokens: txt('[data-usage-tip-tokens]'), input: txt('[data-usage-tip-input]'), output: txt('[data-usage-tip-output]'), cacheRead: txt('[data-usage-tip-cache-read]'), cacheWrite: txt('[data-usage-tip-cache-write]'), calls: txt('[data-usage-tip-calls]'), rect: r === null ? null : { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), width: Math.round(r.width), height: Math.round(r.height) }, vw: innerWidth, vh: innerHeight, percent: body.indexOf('%') >= 0, credits: body.indexOf('Credits') >= 0 } })()")
       if (tip === null || tip.rect === null) throw new Error('⑭ 悬停后量不到浮层，不拍')
       if (!(tip.notesLen > 0)) throw new Error('⑭ 浮层探针量不到脚注文本（.tpq-usage-notes 为空），Credits 的剔除口径不成立，不拍')
       if (tip.count !== 1) throw new Error('⑭ 同时存在 ' + tip.count + ' 个浮层（INTERFACE §2.2：最多一个），不拍')
@@ -1271,7 +1271,7 @@ async function main() {
         throw new Error('⑭ 浮层没有完整落在视口内（' + JSON.stringify(tip.rect) + ' / 视口 ' + tip.vw + '×' + tip.vh + '），不拍')
       }
       // 012 起整屏允许构成比/命中率的 %（白名单段），不再按「屏上有 %」判错，只查 Credits。
-      if (tip.credits === true) throw new Error('⑭ 浮层所在屏（脚注以外）出现 Credits，不拍')
+      if (tip.credits === true) throw new Error('⑭ 浮层所在屏（脚注与 Credits 换算卡以外）出现 Credits，不拍')
       if (langKey === 'en' && /\p{Script=Han}/u.test((tip.range || '') + (tip.tokens || ''))) throw new Error('⑭ 英文套浮层里混了中文（' + tip.range + ' / ' + tip.tokens + '），不拍')
 
       console.log('  ⑭ 锚柱 ' + USAGE_TOOLTIP_BAR_DATE + '：' + anchor.totals.tokens + ' tokens（界面写作 ' + tokensNeedle + '）；浮层 ' + JSON.stringify(tip.rect) + '；视口 ' + tip.vw + '×' + tip.vh)
@@ -1332,7 +1332,7 @@ async function main() {
       await officialReady('用量构成 7 天')
 
       // ① 总量卡六格：标签、数值、占比子行、命中率。标签与顺序都钉死 —— 少一格或退回英文都算不合格。
-      const splitProbe = await page.evaluate("(() => { const box = document.querySelector('.tpq-usage .tpq-usage-splits'); if (box === null) return null; const pick = function (n, sel) { const el = n.querySelector(sel); return el === null ? null : (el.textContent || '').trim() }; const cells = [...box.querySelectorAll('.tpq-usage-split')].map(function (c) { return { label: pick(c, '.tpq-usage-split-label'), value: pick(c, '.tpq-usage-split-value'), share: pick(c, '.tpq-usage-split-share') } }); const root = document.querySelector('.tpq-usage'); const notes = root === null ? null : root.querySelector('.tpq-usage-notes'); const notesText = notes === null ? '' : (notes.innerText || ''); const body = root === null ? '' : (root.innerText || '').split(notesText).join(''); return { cells: cells, text: (box.innerText || ''), notesText: notesText, bodyCredits: body.indexOf('Credits') >= 0 } })()")
+      const splitProbe = await page.evaluate("(() => { const box = document.querySelector('.tpq-usage .tpq-usage-splits'); if (box === null) return null; const pick = function (n, sel) { const el = n.querySelector(sel); return el === null ? null : (el.textContent || '').trim() }; const cells = [...box.querySelectorAll('.tpq-usage-split')].map(function (c) { return { label: pick(c, '.tpq-usage-split-label'), value: pick(c, '.tpq-usage-split-value'), share: pick(c, '.tpq-usage-split-share') } }); const root = document.querySelector('.tpq-usage'); const notes = root === null ? null : root.querySelector('.tpq-usage-notes'); const notesText = notes === null ? '' : (notes.innerText || ''); const drop = function (text, sel) { const n = root === null ? null : root.querySelector(sel); const t = n === null ? '' : (n.innerText || ''); return t === '' ? text : text.split(t).join('') }; let body = root === null ? '' : (root.innerText || ''); body = drop(body, '.tpq-usage-notes'); body = drop(body, '.tpq-usage-credits'); body = drop(body, '[data-usage-credits-modelpick]'); return { cells: cells, text: (box.innerText || ''), notesText: notesText, bodyCredits: body.indexOf('Credits') >= 0 } })()")
       if (splitProbe === null) throw new Error('⑮ 找不到总量卡的拆分格（.tpq-usage-splits），12 客户端未落盘，不拍')
       const expectLabels15 = [label15.input, label15.output, label15.cacheRead, label15.cacheWrite, label15.hitRate, label15.calls]
       const actualLabels15 = splitProbe.cells.map(c => c.label)
@@ -1385,14 +1385,18 @@ async function main() {
       if (langKey === 'zh' && /\b(input|output|cacheRead|cacheWrite)\b/.test(modelProbe.text)) throw new Error('⑮ 中文界面模型行混了英文分项名（' + modelProbe.text + '），不拍')
       if (langKey === 'en' && /\p{Script=Han}/u.test(modelProbe.text + splitProbe.text)) throw new Error('⑮ 英文界面模型行/总量卡混了中文，不拍')
 
-      // ③ 脚注：两条公式与「不是配额比例」必须在（脚注在折叠线下，只断言、不进图）。
-      const notesNeedle15 = langKey === 'zh' ? '不是配额比例' : 'not quota'
-      const formulaNeedle15 = langKey === 'zh' ? '缓存命中率 = 缓存命中' : 'cache hit rate = cache hit'
+      /* ③ 脚注：024 把公式与「不是配额比例」整段撤了，脚注现在只剩来源行 + 本机口径行
+         （+ 补扫行，fixture 没有 rescued 所以不出现）。原来那两条 needle 从 024 起就永远命中不了，
+         这里改钉**现存**的两行：来源必须写明「不是官方余额」，口径必须写明「只统计本机」。 */
+      const notesNeedle15 = langKey === 'zh' ? '不是官方余额' : 'not an official balance'
+      const localOnlyNeedle15 = langKey === 'zh' ? '仅统计本机 DSH 发出的调用' : 'Only calls made by this DSH instance'
       if (splitProbe.notesText.trim() === '') throw new Error('⑮ 屏上没有脚注文本（.tpq-usage-notes 为空），不拍')
-      if (splitProbe.notesText.indexOf(notesNeedle15) < 0) throw new Error('⑮ 脚注缺「' + notesNeedle15 + '」（实际：' + splitProbe.notesText + '），不拍')
-      if (splitProbe.notesText.indexOf(formulaNeedle15) < 0) throw new Error('⑮ 脚注缺命中率公式「' + formulaNeedle15 + '」（实际：' + splitProbe.notesText + '），不拍')
-      // 006 的来源脚注本身含「不折算 Credits」，所以按脚注剔除后再查：图里别处仍不许出现 Credits。
-      if (splitProbe.bodyCredits === true) throw new Error('⑮ 除脚注外整屏出现 Credits，不拍')
+      if (splitProbe.notesText.indexOf(notesNeedle15) < 0) throw new Error('⑮ 脚注缺来源口径「' + notesNeedle15 + '」（实际：' + splitProbe.notesText + '），不拍')
+      if (splitProbe.notesText.indexOf(localOnlyNeedle15) < 0) throw new Error('⑮ 脚注缺本机口径「' + localOnlyNeedle15 + '」（实际：' + splitProbe.notesText + '），不拍')
+      /* 006 的来源脚注本身含「不折算 Credits」，按脚注剔除后再查。
+         014 起屏上多了 Credits 换算卡、023 起多了单模型测算 —— 那两块**本来就该**写 Credits，
+         原来的一刀切从 014 那次起就必然误判（造图脚本一直没再跑过）。现在按子树剔除它们。 */
+      if (splitProbe.bodyCredits === true) throw new Error('⑮ 除脚注与 Credits 换算卡外整屏出现 Credits，不拍')
 
       /*
        * 取景：模型卡滚到可视区上半部（卡头 + 四行可见行 + 细滚动条同框）。
@@ -1422,7 +1426,8 @@ async function main() {
        * fixture 的 perCredit、数值字号 ≥18px、卡内无 % / Credits / 货币符号；
        * ④ 017 按日提示：节点唯一、整句逐字等于「按 {day} 当日实测比值计算，每日刷新一次（{HH:MM}）」，
        *    day 取 fixture 的 basis.day、时间按同一个 computedAt 的**本地**时分现算；且插入位置是
-       *    明细 → 卡片 → 折算 → 按日提示 → 模型 → 脚注（折算行必须在提示之上，提示解释的正是它）；
+       *    明细 → 卡片 → 折算 → 按日提示 → 模型（折算行必须在提示之上，提示解释的正是它）；
+        *    024 撤掉了块尾脚注，顺序链到模型为止。
        * ⑤ 015 按模型块：tabIndex/role/aria、行数与宿主顺序、每行 tokens/比值文本；
        * ⑥ 016 两行制：每行第二行存在且四类 perCredit 逐字等于 fixture（cacheWrite>0 才追加第四段），
        *    8 行两行制下 252px 定高被真正撑开（scrollHeight > clientHeight）；
@@ -1433,29 +1438,29 @@ async function main() {
       const wait16 = '(() => { const s = document.querySelector("[data-usage-credits]"); if (s === null) return false; const r = s.querySelector("[data-usage-credits-ratio]"); return s.getAttribute("data-stale") === "0" && r !== null && (r.textContent || "").trim() !== "" })()'
       await page.waitFor(wait16, { timeoutMs: 25_000, label: '⑰ Credits 换算块' })
       await sleep(400)
-      const probe16 = await page.evaluate("(() => { const all = document.querySelectorAll('[data-usage-credits]'); const s = all.length > 0 ? all[0] : null; if (s === null) return { ok: false }; const pick = sel => { const n = s.querySelector(sel); return n === null ? null : (n.innerText || n.textContent || '').trim() }; const official = document.querySelector('[data-usage-official]'); const r = s.getBoundingClientRect(); return { ok: true, count: all.length, stale: s.getAttribute('data-stale'), ratio: pick('[data-usage-credits-ratio]'), window: pick('[data-usage-credits-window]'), detail: pick('[data-usage-credits-detail]'), estimate: pick('[data-usage-credits-estimate]'), note: pick('.tpq-usage-credits-note'), loading: s.querySelector('.tpq-usage-credits-loading') !== null, unavailable: s.querySelector('[data-usage-credits-unavailable]') !== null, retry: s.querySelector('[data-usage-credits-retry]') !== null, afterOfficial: official === null ? null : (official.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, rect: { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) }, vh: innerHeight, text: (s.innerText || '') } })()")
+      const probe16 = await page.evaluate("(() => { const all = document.querySelectorAll('[data-usage-credits]'); const s = all.length > 0 ? all[0] : null; if (s === null) return { ok: false }; const pick = sel => { const n = s.querySelector(sel); return n === null ? null : (n.innerText || n.textContent || '').trim() }; const official = document.querySelector('[data-usage-official]'); const r = s.getBoundingClientRect(); return { ok: true, count: all.length, stale: s.getAttribute('data-stale'), ratio: pick('[data-usage-credits-ratio]'), window: pick('[data-usage-credits-window]'), detail: pick('[data-usage-credits-detail]'), estimate: pick('[data-usage-credits-estimate]'), loading: s.querySelector('.tpq-usage-credits-loading') !== null, unavailable: s.querySelector('[data-usage-credits-unavailable]') !== null, retry: s.querySelector('[data-usage-credits-retry]') !== null, afterOfficial: official === null ? null : (official.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, rect: { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) }, vh: innerHeight, text: (s.innerText || '') } })()")
       if (probe16 === null || probe16.ok !== true) throw new Error('⑰ 找不到 Credits 换算块（[data-usage-credits] 缺失）：014 客户端未落盘或请求没发，不拍')
       if (probe16.count !== 1) throw new Error('⑰ 屏上有 ' + probe16.count + ' 个 [data-usage-credits]，同一时刻应只有一个，不拍')
       if (probe16.stale !== '0') throw new Error('⑰ Credits 换算块 data-stale=' + probe16.stale + '（还是旧账期数据），不拍')
       if (probe16.loading === true) throw new Error('⑰ Credits 换算块还在 loading，不拍')
       if (probe16.unavailable === true) throw new Error('⑰ Credits 换算块是「暂不可用」态（fixture 给的是可用态），不拍')
       if (probe16.retry === true) throw new Error('⑰ 可用态不该出现重试按钮（[data-usage-credits-retry]），不拍')
-      for (const key of ['ratio', 'window', 'detail', 'estimate', 'note']) {
+      for (const key of ['ratio', 'window', 'detail', 'estimate']) {
         if (probe16[key] === null || probe16[key] === '') throw new Error('⑰ Credits 换算块的 ' + key + ' 是空的，不拍')
       }
       if (probe16.afterOfficial !== true) throw new Error('⑰ Credits 换算块不在官方对照块之后（INTERFACE §3.2 插入位置），不拍')
 
-      // 015 §3.2/§3.3：分项行与按模型块。块内位置的插入顺序（明细 → 分项 → 折算 → 模型 → 脚注）也一起钉住，
+      // 015 §3.2/§3.3：分项行与按模型块。块内位置的插入顺序（明细 → 分项 → 折算 → 模型；024 起没有块尾脚注）也一起钉住，
       // 因为图里看到的是最终排布，顺序错了读者会把「每 Credit 分项」当成折算参考的一部分。
-      const probe15 = await page.evaluate("(() => { const s = document.querySelector('[data-usage-credits]'); if (s === null) return null; const c = s.querySelector('[data-usage-credits-classes]'); const m = s.querySelector('[data-usage-credits-models]'); const detail = s.querySelector('[data-usage-credits-detail]'); const estimate = s.querySelector('[data-usage-credits-estimate]'); const note = s.querySelector('.tpq-usage-credits-note'); const order = c !== null && m !== null && detail !== null && estimate !== null && note !== null && (detail.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (c.compareDocumentPosition(estimate) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (estimate.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (m.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; const rows = m === null ? [] : Array.from(m.querySelectorAll('[data-usage-credits-model]')).map(function (n) { const name = n.querySelector('.tpq-usage-credits-model-name'); const tk = n.querySelector('.tpq-usage-credits-model-tokens'); const ra = n.querySelector('.tpq-usage-credits-model-ratio'); const cl = n.querySelector('[data-usage-credits-model-classes]'); return { id: n.getAttribute('data-model'), name: name === null ? null : (name.innerText || '').trim(), title: name === null ? null : name.getAttribute('title'), tokens: tk === null ? null : (tk.innerText || '').trim(), ratio: ra === null ? null : (ra.innerText || '').trim(), classes: cl === null ? null : (cl.innerText || '').trim(), classesCount: n.querySelectorAll('[data-usage-credits-model-classes]').length, classesFlag: cl === null ? null : cl.getAttribute('data-usage-credits-model-classes') } }); const ms = m === null ? null : getComputedStyle(m); const noteNode = m === null ? null : m.querySelector('.tpq-usage-credits-models-note'); return { classesNode: c !== null, classes: c === null ? null : (c.innerText || '').trim(), modelsNode: m !== null, modelsTabIndex: m === null ? null : m.tabIndex, modelsRole: m === null ? null : m.getAttribute('role'), modelsAria: m === null ? null : m.getAttribute('aria-label'), modelsMaxH: ms === null ? null : ms.maxHeight, modelsOverflowY: ms === null ? null : ms.overflowY, scrollH: m === null ? 0 : m.scrollHeight, clientH: m === null ? 0 : m.clientHeight, rows: rows, modelsNote: noteNode === null ? null : (noteNode.innerText || '').trim(), modelsText: m === null ? '' : (m.innerText || ''), order: order } })()")
+      const probe15 = await page.evaluate("(() => { const s = document.querySelector('[data-usage-credits]'); if (s === null) return null; const c = s.querySelector('[data-usage-credits-classes]'); const m = s.querySelector('[data-usage-credits-models]'); const detail = s.querySelector('[data-usage-credits-detail]'); const estimate = s.querySelector('[data-usage-credits-estimate]'); const order = c !== null && m !== null && detail !== null && estimate !== null && (detail.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (c.compareDocumentPosition(estimate) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (estimate.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; const rows = m === null ? [] : Array.from(m.querySelectorAll('[data-usage-credits-model]')).map(function (n) { const name = n.querySelector('.tpq-usage-credits-model-name'); const tk = n.querySelector('.tpq-usage-credits-model-tokens'); const ra = n.querySelector('.tpq-usage-credits-model-ratio'); const cl = n.querySelector('[data-usage-credits-model-classes]'); return { id: n.getAttribute('data-model'), name: name === null ? null : (name.innerText || '').trim(), title: name === null ? null : name.getAttribute('title'), tokens: tk === null ? null : (tk.innerText || '').trim(), ratio: ra === null ? null : (ra.innerText || '').trim(), classes: cl === null ? null : (cl.innerText || '').trim(), classesCount: n.querySelectorAll('[data-usage-credits-model-classes]').length, classesFlag: cl === null ? null : cl.getAttribute('data-usage-credits-model-classes') } }); const ms = m === null ? null : getComputedStyle(m); return { classesNode: c !== null, classes: c === null ? null : (c.innerText || '').trim(), modelsNode: m !== null, modelsTabIndex: m === null ? null : m.tabIndex, modelsRole: m === null ? null : m.getAttribute('role'), modelsAria: m === null ? null : m.getAttribute('aria-label'), modelsMaxH: ms === null ? null : ms.maxHeight, modelsOverflowY: ms === null ? null : ms.overflowY, scrollH: m === null ? 0 : m.scrollHeight, clientH: m === null ? 0 : m.clientHeight, rows: rows, modelsText: m === null ? '' : (m.innerText || ''), order: order } })()")
       if (probe15 === null) throw new Error("⑰ 量不到 Credits 换算块，分项/模型断言无从谈起，不拍")
       if (probe15.classesNode !== true) throw new Error("⑰ 缺分项行（[data-usage-credits-classes]）：015 客户端未落盘，或 ratio.classes 不完整被整行闸门丢弃，不拍")
       if (probe15.modelsNode !== true) throw new Error("⑰ 缺按模型块（[data-usage-credits-models]）：015 客户端未落盘，或 ratio.models 为空被整块闸门丢弃，不拍")
-      if (probe15.order !== true) throw new Error("⑰ 折合卡片/模型块插入位置不对（应 明细 → 卡片 → 折算 → 按日提示 → 模型 → 脚注），不拍")
+      if (probe15.order !== true) throw new Error("⑰ 折合卡片/模型块插入位置不对（应 明细 → 卡片 → 折算 → 按日提示 → 模型），不拍")
       console.log("  ⑰ 模型块：行数=" + probe15.rows.length + " scrollHeight=" + probe15.scrollH + " clientHeight=" + probe15.clientH + " maxHeight=" + probe15.modelsMaxH + " overflowY=" + probe15.modelsOverflowY)
       // 017 §4/§6：三格折合卡片与按日提示。两者都是 017 新增节点，缺一个就说明客户端还是旧版；
       // 卡片的三格顺序固定（缓存命中 / 未命中输入 / 输出），数值是 perCredit 而不是三类 tokens 本身。
-      const probe17 = await page.evaluate("(() => { const s = document.querySelector('[data-usage-credits]'); if (s === null) return { ok: false }; const cards = Array.from(s.querySelectorAll('[data-usage-credits-classes]')); const c = cards.length > 0 ? cards[0] : null; const textOf = n => n === null ? null : (n.innerText || n.textContent || '').trim(); const title = c === null ? null : textOf(c.querySelector('.tpq-usage-credits-classes-title')); const grid = c === null ? null : c.querySelector('.tpq-usage-credits-classes-grid'); const gs = grid === null ? null : getComputedStyle(grid); const cells = c === null ? [] : Array.from(c.querySelectorAll('[data-usage-credits-class]')).map(function (n) { const v = n.querySelector('.tpq-usage-credits-class-value'); const l = n.querySelector('.tpq-usage-credits-class-label'); const u = n.querySelector('.tpq-usage-credits-class-unit'); const vs = v === null ? null : getComputedStyle(v); const r = n.getBoundingClientRect(); return { key: n.getAttribute('data-usage-credits-class'), label: textOf(l), value: textOf(v), unit: textOf(u), valueSize: vs === null ? null : parseFloat(vs.fontSize), valueSizeRaw: vs === null ? null : vs.fontSize, top: Math.round(r.top), bottom: Math.round(r.bottom) } }); const dailyNodes = Array.from(s.querySelectorAll('[data-usage-credits-daily]')); const detail = s.querySelector('[data-usage-credits-detail]'); const estimate = s.querySelector('[data-usage-credits-estimate]'); const models = s.querySelector('[data-usage-credits-models]'); const note = s.querySelector('.tpq-usage-credits-note'); const order = c !== null && dailyNodes.length === 1 && detail !== null && estimate !== null && models !== null && note !== null && (detail.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (c.compareDocumentPosition(estimate) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (estimate.compareDocumentPosition(dailyNodes[0]) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (dailyNodes[0].compareDocumentPosition(models) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (models.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; const cr = c === null ? null : c.getBoundingClientRect(); return { ok: true, cards: cards.length, cardAttr: c === null ? null : c.getAttribute('data-usage-credits-classes'), title: title, gridDisplay: gs === null ? null : gs.display, gridColumns: gs === null ? null : gs.gridTemplateColumns, gridChildren: grid === null ? -1 : grid.children.length, cells: cells, cardText: c === null ? '' : (c.innerText || ''), dailyCount: dailyNodes.length, daily: dailyNodes.length > 0 ? textOf(dailyNodes[0]) : null, order: order, cardRect: cr === null ? null : { top: Math.round(cr.top), bottom: Math.round(cr.bottom), h: Math.round(cr.height) }, vh: innerHeight } })()")
+      const probe17 = await page.evaluate("(() => { const s = document.querySelector('[data-usage-credits]'); if (s === null) return { ok: false }; const cards = Array.from(s.querySelectorAll('[data-usage-credits-classes]')); const c = cards.length > 0 ? cards[0] : null; const textOf = n => n === null ? null : (n.innerText || n.textContent || '').trim(); const title = c === null ? null : textOf(c.querySelector('.tpq-usage-credits-classes-title')); const grid = c === null ? null : c.querySelector('.tpq-usage-credits-classes-grid'); const gs = grid === null ? null : getComputedStyle(grid); const cells = c === null ? [] : Array.from(c.querySelectorAll('[data-usage-credits-class]')).map(function (n) { const v = n.querySelector('.tpq-usage-credits-class-value'); const l = n.querySelector('.tpq-usage-credits-class-label'); const u = n.querySelector('.tpq-usage-credits-class-unit'); const vs = v === null ? null : getComputedStyle(v); const r = n.getBoundingClientRect(); return { key: n.getAttribute('data-usage-credits-class'), label: textOf(l), value: textOf(v), unit: textOf(u), valueSize: vs === null ? null : parseFloat(vs.fontSize), valueSizeRaw: vs === null ? null : vs.fontSize, top: Math.round(r.top), bottom: Math.round(r.bottom) } }); const dailyNodes = Array.from(s.querySelectorAll('[data-usage-credits-daily]')); const detail = s.querySelector('[data-usage-credits-detail]'); const estimate = s.querySelector('[data-usage-credits-estimate]'); const models = s.querySelector('[data-usage-credits-models]'); const order = c !== null && dailyNodes.length === 1 && detail !== null && estimate !== null && models !== null && (detail.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (c.compareDocumentPosition(estimate) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (estimate.compareDocumentPosition(dailyNodes[0]) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (dailyNodes[0].compareDocumentPosition(models) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; const cr = c === null ? null : c.getBoundingClientRect(); return { ok: true, cards: cards.length, cardAttr: c === null ? null : c.getAttribute('data-usage-credits-classes'), title: title, gridDisplay: gs === null ? null : gs.display, gridColumns: gs === null ? null : gs.gridTemplateColumns, gridChildren: grid === null ? -1 : grid.children.length, cells: cells, cardText: c === null ? '' : (c.innerText || ''), dailyCount: dailyNodes.length, daily: dailyNodes.length > 0 ? textOf(dailyNodes[0]) : null, order: order, cardRect: cr === null ? null : { top: Math.round(cr.top), bottom: Math.round(cr.bottom), h: Math.round(cr.height) }, vh: innerHeight } })()")
       if (probe17 === null || probe17.ok !== true) throw new Error("⑰ 量不到折合卡片/按日提示，不拍")
       if (probe17.cards !== 1) throw new Error("⑰ 屏上有 " + probe17.cards + " 个 [data-usage-credits-classes]，同一时刻应只有一个，不拍")
       if (probe17.cardAttr !== "1") throw new Error("⑰ [data-usage-credits-classes] 的值是 " + probe17.cardAttr + "，应为 1，不拍")
@@ -1489,7 +1494,7 @@ async function main() {
         : "Computed from the measured ratio on " + USAGE_CREDITS_DAILY_DAY + "; refreshed once per day (" + time17 + ")"
       if (probe17.dailyCount !== 1) throw new Error("⑰ 按日提示节点数 " + probe17.dailyCount + " ≠ 1（basis 缺失应整条不渲染，出现就说明宿主/客户端版本不对），不拍")
       if (probe17.daily !== dailyNeedle17) throw new Error("⑰ 按日提示「" + probe17.daily + "」≠ 期望「" + dailyNeedle17 + "」（本地 " + time17 + "），不拍")
-      if (probe17.order !== true) throw new Error("⑰ 插入顺序不对（应 明细 → 折合卡片 → 折算 → 按日提示 → 模型 → 脚注），不拍")
+      if (probe17.order !== true) throw new Error("⑰ 插入顺序不对（应 明细 → 折合卡片 → 折算 → 按日提示 → 模型），不拍")
       console.log("  ⑰ 折合卡片：「" + probe17.title + "」；" + probe17.cells.map(function (c) { return c.label + "=" + c.value + " " + c.unit + "（" + c.valueSizeRaw + "）" }).join(" / ") + "；grid=" + probe17.gridColumns + "；按日提示「" + probe17.daily + "」")
 
 
@@ -1553,8 +1558,6 @@ async function main() {
         if (row.classes !== expected16) throw new Error("⑰ 模型第 " + index + " 行第二行「" + row.classes + "」≠ 期望「" + expected16 + "」（四类 perCredit 与 fixture 不符），不拍")
         if (row.classes.indexOf("%") >= 0) throw new Error("⑰ 模型第 " + index + " 行第二行出现百分比（每 Credit 的 tokens 不是比例）：" + row.classes)
       })
-      const modelsNoteNeedle15 = langKey === "zh" ? "本账期已用 Credits" : "credits used this cycle"
-      if (probe15.modelsNote === null || probe15.modelsNote.indexOf(modelsNoteNeedle15) < 0) throw new Error("⑰ 模型块脚注缺「" + modelsNoteNeedle15 + "」（实际：" + probe15.modelsNote + "），贡献值口径没交代，不拍")
       if (probe15.modelsText.indexOf("%") >= 0) throw new Error("⑰ 模型块出现百分比（模型比值是每 Credit 的 tokens）：" + probe15.modelsText)
       if (probe15.modelsMaxH !== "252px") throw new Error("⑰ 模型块 max-height=" + probe15.modelsMaxH + "，INTERFACE §3.4 要求 252px，不拍")
       if (probe15.modelsOverflowY !== "auto") throw new Error("⑰ 模型块 overflow-y=" + probe15.modelsOverflowY + "，INTERFACE §3.4 要求 auto（定高内滚），不拍")
@@ -1568,8 +1571,6 @@ async function main() {
       if (/[¥$€£]|元/.test(probe16.text)) throw new Error('⑰ 换算块出现货币符号（' + probe16.text + '），不拍')
       if (/Credits\s*剩余/i.test(probe16.text)) throw new Error('⑰ 换算块出现「Credits 剩余」话术（Credits 只有已用口径），不拍')
       if (/NaN|undefined/.test(probe16.text)) throw new Error('⑰ 换算块出现 NaN/undefined（' + probe16.text + '），不拍')
-      const noteNeedle = langKey === 'zh' ? '不是固定兑换率' : 'not a fixed exchange rate'
-      if (probe16.note.indexOf(noteNeedle) < 0) throw new Error('⑰ 脚注缺「' + noteNeedle + '」（实际：' + probe16.note + '），不拍')
       if (langKey === 'en' && /\p{Script=Han}/u.test(probe16.text)) throw new Error('⑰ 英文界面换算块混了中文（' + probe16.text + '），不拍')
       if (langKey === 'zh' && /\b(credits used|allowance resets|Official tokens)\b/.test(probe16.text)) throw new Error('⑰ 中文界面换算块混了英文句式（' + probe16.text + '），不拍')
 
@@ -1599,29 +1600,30 @@ async function main() {
     }
 
     /*
-     * ⑱ 单模型容量测算（spec 019）：点一下「如果只用这一个模型」的 chip，卡片总值与四类分项跟着换。
+     * ⑱ 单模型容量测算（spec 019；023 起独立成 [data-usage-single-model] 块、标题由外层 h3 给，
+     * 022 删了 hint 与口径脚注；夹具不带 estimate ⇒ 走 capacity 口径，025 的夜间说明也不渲染）：
+     * 点一下「如果只用单个模型」的 chip，卡片总值与四类分项跟着换。
      * 这张图要证明的是**选择器真的会换数**，不是一张静态卡片截图，所以断言分四层：
-     * ① 钩子与结构：section 唯一 [data-usage-credits-modelpick=1]、title/hint 非空、chips role=group +
+     * ① 钩子与结构：section 唯一 [data-usage-single-model=1]、h3 标题非空、chips role=group +
      *    aria-label=title、chip 数 = 可算容量的模型数（本夹具 8 个全部带 capacity）；
      * ② 默认态：第 1 枚 data-selected=1 / aria-pressed=true、其余 0/false；卡片总值 =
      *    formatTokens(夹具首项 capacity.tokens) + tokens；三格顺序 input→cacheRead→output，
      *    标签/数值/单位逐字等于夹具容量；首项 cacheWrite 容量为 0，所以**不出现第四格**；
      * ③ 交互后：真鼠标点第 2 枚 chip → 选中态互换、总值与四格（含 cacheWrite>0 的「缓存写入」）
-     *    逐字等于第二项容量；hint 里的模型名与「全部 {total} Credits」跟着换；
-     * ④ 口径护栏：卡片内无 % / Credits / 货币符号 / NaN；插入顺序 折算行 → 按日提示 → 单模型 →
-     *    模型明细；英文套不混中文；取景后 section 与卡片完整落在视口内。
+     *    逐字等于第二项容量；
+     * ④ 口径护栏：卡片内无 % / Credits / 货币符号 / NaN；插入顺序 Credits 换算块 → 单模型块、
+     *    块内 chips → 卡片；英文套不混中文；取景后 section 与卡片完整落在视口内。
      */
     if (args.shots.includes(18)) {
-      const credits18 = creditsFixture.credits
       await switchMode('2D', '.tpq-usage rect.tpq-usage-rect')
-      const wait18 = "(() => { const s = document.querySelector('[data-usage-credits]'); if (s === null) return false; const p = s.querySelector('[data-usage-credits-modelpick]'); const c = p === null ? null : p.querySelector('[data-usage-credits-modelpick-card]'); const v = c === null ? null : c.querySelector('.tpq-usage-credits-modelpick-value'); return p !== null && v !== null && (v.textContent || '').trim() !== '' })()"
+      const wait18 = "(() => { const s = document.querySelector('[data-usage-single-model]'); if (s === null) return false; const p = s.querySelector('[data-usage-credits-modelpick]'); const c = p === null ? null : p.querySelector('[data-usage-credits-modelpick-card]'); const v = c === null ? null : c.querySelector('.tpq-usage-credits-modelpick-value'); return p !== null && v !== null && (v.textContent || '').trim() !== '' })()"
       await page.waitFor(wait18, { timeoutMs: 25_000, label: '⑱ 单模型容量测算块' })
       await sleep(400)
-      const probe18 = await page.evaluate("(() => { const s = document.querySelector('[data-usage-credits]'); if (s === null) return { ok: false }; const textOf = n => n === null ? null : (n.innerText || n.textContent || '').trim(); const sections = Array.from(document.querySelectorAll('[data-usage-credits-modelpick]')); const pick = sections.length > 0 ? sections[0] : null; if (pick === null) return { ok: true, sections: 0 }; const chipsBox = pick.querySelector('.tpq-usage-credits-modelpick-chips'); const chips = Array.from(pick.querySelectorAll('[data-usage-credits-modelpick-chip]')).map(function (n) { const r = n.getBoundingClientRect(); return { model: n.getAttribute('data-model'), selected: n.getAttribute('data-selected'), pressed: n.getAttribute('aria-pressed'), text: (n.innerText || '').trim(), title: n.getAttribute('title'), x: r.x + r.width / 2, y: r.y + r.height / 2 } }); const cards = Array.from(pick.querySelectorAll('[data-usage-credits-modelpick-card]')); const card = cards.length > 0 ? cards[0] : null; const cells = card === null ? [] : Array.from(card.querySelectorAll('[data-usage-credits-modelpick-class]')).map(function (n) { return { key: n.getAttribute('data-usage-credits-modelpick-class'), label: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-label')), value: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-value')), unit: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-unit')) } }); const grid = card === null ? null : card.querySelector('.tpq-usage-credits-modelpick-grid'); const gs = grid === null ? null : getComputedStyle(grid); const detail = s.querySelector('[data-usage-credits-detail]'); const classesCard = s.querySelector('[data-usage-credits-classes]'); const estimate = s.querySelector('[data-usage-credits-estimate]'); const daily = s.querySelector('[data-usage-credits-daily]'); const models = s.querySelector('[data-usage-credits-models]'); const note = s.querySelector('.tpq-usage-credits-note'); const order = detail !== null && classesCard !== null && estimate !== null && daily !== null && models !== null && note !== null && (detail.compareDocumentPosition(classesCard) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (classesCard.compareDocumentPosition(estimate) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (estimate.compareDocumentPosition(daily) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (daily.compareDocumentPosition(pick) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (pick.compareDocumentPosition(models) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (models.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; const pr = pick.getBoundingClientRect(); return { ok: true, sections: sections.length, attr: pick.getAttribute('data-usage-credits-modelpick'), title: textOf(pick.querySelector('.tpq-usage-credits-modelpick-title')), hint: textOf(pick.querySelector('.tpq-usage-credits-modelpick-hint')), chipsRole: chipsBox === null ? null : chipsBox.getAttribute('role'), chipsAria: chipsBox === null ? null : chipsBox.getAttribute('aria-label'), chips: chips, cards: cards.length, cardAttr: card === null ? null : card.getAttribute('data-usage-credits-modelpick-card'), cardLabel: card === null ? null : textOf(card.querySelector('.tpq-usage-credits-modelpick-card-label')), value: card === null ? null : textOf(card.querySelector('.tpq-usage-credits-modelpick-value')), unit: card === null ? null : textOf(card.querySelector('.tpq-usage-credits-modelpick-unit')), cells: cells, gridDisplay: gs === null ? null : gs.display, gridColumns: gs === null ? null : gs.gridTemplateColumns, note: card === null ? null : textOf(pick.querySelector('.tpq-usage-credits-modelpick-note')), cardText: card === null ? '' : (card.innerText || ''), order: order, rect: { top: Math.round(pr.top), bottom: Math.round(pr.bottom), h: Math.round(pr.height) }, vh: innerHeight } })()")
+      const probe18 = await page.evaluate("(() => { const s = document.querySelector('[data-usage-single-model]'); if (s === null) return { ok: false }; const textOf = n => n === null ? null : (n.innerText || n.textContent || '').trim(); const sections = Array.from(document.querySelectorAll('[data-usage-single-model]')); const sec = sections.length > 0 ? sections[0] : null; const pick = sec === null ? null : sec.querySelector('[data-usage-credits-modelpick]'); if (pick === null) return { ok: true, sections: sections.length }; const chipsBox = pick.querySelector('.tpq-usage-credits-modelpick-chips'); const chips = Array.from(pick.querySelectorAll('[data-usage-credits-modelpick-chip]')).map(function (n) { const r = n.getBoundingClientRect(); return { model: n.getAttribute('data-model'), selected: n.getAttribute('data-selected'), pressed: n.getAttribute('aria-pressed'), text: (n.innerText || '').trim(), title: n.getAttribute('title'), x: r.x + r.width / 2, y: r.y + r.height / 2 } }); const cards = Array.from(pick.querySelectorAll('[data-usage-credits-modelpick-card]')); const card = cards.length > 0 ? cards[0] : null; const cells = card === null ? [] : Array.from(card.querySelectorAll('[data-usage-credits-modelpick-class]')).map(function (n) { return { key: n.getAttribute('data-usage-credits-modelpick-class'), label: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-label')), value: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-value')), unit: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-unit')) } }); const grid = card === null ? null : card.querySelector('.tpq-usage-credits-modelpick-grid'); const gs = grid === null ? null : getComputedStyle(grid); const creditsBox = document.querySelector('[data-usage-credits]'); const order = creditsBox !== null && (creditsBox.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && chipsBox !== null && card !== null && (chipsBox.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; const pr = pick.getBoundingClientRect(); return { ok: true, sections: sections.length, attr: pick.getAttribute('data-usage-credits-modelpick'), title: textOf(s.querySelector('.tpq-usage-single-model-title')), chipsRole: chipsBox === null ? null : chipsBox.getAttribute('role'), chipsAria: chipsBox === null ? null : chipsBox.getAttribute('aria-label'), chips: chips, cards: cards.length, cardAttr: card === null ? null : card.getAttribute('data-usage-credits-modelpick-card'), cardLabel: card === null ? null : textOf(card.querySelector('.tpq-usage-credits-modelpick-card-label')), value: card === null ? null : textOf(card.querySelector('.tpq-usage-credits-modelpick-value')), unit: card === null ? null : textOf(card.querySelector('.tpq-usage-credits-modelpick-unit')), cells: cells, gridDisplay: gs === null ? null : gs.display, gridColumns: gs === null ? null : gs.gridTemplateColumns, cardText: card === null ? '' : (card.innerText || ''), order: order, rect: { top: Math.round(pr.top), bottom: Math.round(pr.bottom), h: Math.round(pr.height) }, vh: innerHeight } })()")
       if (probe18 === null || probe18.ok !== true) throw new Error('⑱ 量不到 Credits 换算块，不拍')
-      if (probe18.sections !== 1) throw new Error('⑱ 屏上有 ' + probe18.sections + ' 个 [data-usage-credits-modelpick]，同一时刻应只有一个，不拍')
+      if (probe18.sections !== 1) throw new Error('⑱ 屏上有 ' + probe18.sections + ' 个 [data-usage-single-model]，同一时刻应只有一个，不拍')
       if (probe18.attr !== '1') throw new Error('⑱ [data-usage-credits-modelpick] 的值是 ' + probe18.attr + '，应为 1，不拍')
-      const pickTitle18 = langKey === 'zh' ? '如果只用这一个模型' : 'If you used only this model'
+      const pickTitle18 = langKey === 'zh' ? '如果只用单个模型' : 'If you used a single model'
       if (probe18.title !== pickTitle18) throw new Error('⑱ 单模型标题「' + probe18.title + '」≠「' + pickTitle18 + '」，不拍')
       if (probe18.chipsRole !== 'group') throw new Error('⑱ chip 容器 role=' + probe18.chipsRole + '，应为 group，不拍')
       if (probe18.chipsAria !== pickTitle18) throw new Error('⑱ chip 容器 aria-label「' + probe18.chipsAria + '」≠ 标题「' + pickTitle18 + '」，不拍')
@@ -1660,22 +1662,11 @@ async function main() {
       if (probe18.gridDisplay !== 'grid') throw new Error('⑱ 分项网格 display=' + probe18.gridDisplay + '，INTERFACE §6 要求 grid，不拍')
       const tracks18 = String(probe18.gridColumns === null ? '' : probe18.gridColumns).trim().split(/\s+/).filter(Boolean)
       if (tracks18.length !== 3) throw new Error('⑱ 分项网格 grid-template-columns=「' + probe18.gridColumns + '」不是 3 列，不拍')
-      const hintTotal18 = String(Math.round(credits18.credits.total))
-      const hint18Of = function (label) {
-        return langKey === 'zh'
-          ? '按 ' + label + ' 本账期实测比值，把全部 ' + hintTotal18 + ' Credits 都花在它上面（折算参考，非官方口径）'
-          : 'Using the measured ratio of ' + label + ' for this cycle and spending all ' + hintTotal18 + ' credits on it (derived, not official)'
-      }
-      if (probe18.hint !== hint18Of(USAGE_MODELPICK_FIRST.label)) throw new Error('⑱ 默认 hint「' + probe18.hint + '」≠ 期望「' + hint18Of(USAGE_MODELPICK_FIRST.label) + '」（模型名与全部 Credits 口径），不拍')
-      const note18 = langKey === 'zh'
-        ? '该模型的比值分子是本机用量、分母是账号级已用 Credits；四类分项各自取整后相加等于上方总量。'
-        : 'The ratio uses local tokens over the account-level used credits; the four class figures are rounded separately and add up to the total above.'
-      if (probe18.note !== note18) throw new Error('⑱ 卡片脚注「' + probe18.note + '」≠ 期望「' + note18 + '」，不拍')
       if (/%|Credits|[¥$€£]|元/.test(probe18.cardText)) throw new Error('⑱ 卡片内出现 % / Credits / 货币符号（' + probe18.cardText + '），不拍')
       if (/NaN|undefined/.test(probe18.cardText)) throw new Error('⑱ 卡片内出现 NaN/undefined（' + probe18.cardText + '），不拍')
-      if (probe18.order !== true) throw new Error('⑱ 插入顺序不对（应 折算行 → 按日提示 → 单模型 → 模型明细 → 脚注），不拍')
-      if (langKey === 'en' && /\p{Script=Han}/u.test((probe18.title || '') + (probe18.hint || '') + (probe18.note || '') + probe18.cardText + probe18.cells.map(function (c) { return c.label }).join(''))) throw new Error('⑱ 英文界面单模型块混了中文，不拍')
-      console.log('  ⑱ 默认项「' + probe18.title + '」：' + USAGE_MODELPICK_FIRST.label + ' → ' + probe18.value + ' ' + probe18.unit + '；' + probe18.cells.map(function (c) { return c.label + '=' + c.value }).join(' / ') + '；hint「' + probe18.hint + '」')
+      if (probe18.order !== true) throw new Error('⑱ 插入顺序不对（023 起：Credits 换算块 → 单模型块；块内 chips → 卡片），不拍')
+      if (langKey === 'en' && /\p{Script=Han}/u.test((probe18.title || '') + probe18.cardText + probe18.cells.map(function (c) { return c.label }).join(''))) throw new Error('⑱ 英文界面单模型块混了中文，不拍')
+      console.log('  ⑱ 默认项「' + probe18.title + '」：' + USAGE_MODELPICK_FIRST.label + ' → ' + probe18.value + ' ' + probe18.unit + '；' + probe18.cells.map(function (c) { return c.label + '=' + c.value }).join(' / ') + '')
 
       /*
        * 交互层：滚到块上，再用**真鼠标**点第 2 枚 chip（Input.dispatchMouseEvent）。
@@ -1696,7 +1687,7 @@ async function main() {
       const waitPicked18 = "(() => { const pick = document.querySelector('[data-usage-credits-modelpick]'); if (pick === null) return false; const chips = Array.from(pick.querySelectorAll('[data-usage-credits-modelpick-chip]')); const second = chips.find(function (n) { return n.getAttribute('data-model') === " + JSON.stringify(USAGE_MODELPICK_SECOND.id) + " }); const first = chips.find(function (n) { return n.getAttribute('data-model') === " + JSON.stringify(USAGE_MODELPICK_FIRST.id) + " }); return second !== undefined && first !== undefined && second.getAttribute('data-selected') === '1' && second.getAttribute('aria-pressed') === 'true' && first.getAttribute('data-selected') === '0' && first.getAttribute('aria-pressed') === 'false' })()"
       await page.waitFor(waitPicked18, { timeoutMs: 8_000, label: '⑱ 第 2 枚 chip 选中' })
       await sleep(300)
-      const probe18b = await page.evaluate("(() => { const pick = document.querySelector('[data-usage-credits-modelpick]'); if (pick === null) return null; const textOf = n => n === null ? null : (n.innerText || n.textContent || '').trim(); const chips = Array.from(pick.querySelectorAll('[data-usage-credits-modelpick-chip]')).map(function (n) { return { model: n.getAttribute('data-model'), selected: n.getAttribute('data-selected'), pressed: n.getAttribute('aria-pressed'), text: (n.innerText || '').trim() } }); const card = pick.querySelector('[data-usage-credits-modelpick-card]'); if (card === null) return null; const cells = Array.from(card.querySelectorAll('[data-usage-credits-modelpick-class]')).map(function (n) { return { key: n.getAttribute('data-usage-credits-modelpick-class'), label: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-label')), value: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-value')), unit: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-unit')) } }); return { chips: chips, value: textOf(card.querySelector('.tpq-usage-credits-modelpick-value')), unit: textOf(card.querySelector('.tpq-usage-credits-modelpick-unit')), cells: cells, hint: textOf(pick.querySelector('.tpq-usage-credits-modelpick-hint')), cardText: card.innerText || '' } })()")
+      const probe18b = await page.evaluate("(() => { const pick = document.querySelector('[data-usage-credits-modelpick]'); if (pick === null) return null; const textOf = n => n === null ? null : (n.innerText || n.textContent || '').trim(); const chips = Array.from(pick.querySelectorAll('[data-usage-credits-modelpick-chip]')).map(function (n) { return { model: n.getAttribute('data-model'), selected: n.getAttribute('data-selected'), pressed: n.getAttribute('aria-pressed'), text: (n.innerText || '').trim() } }); const card = pick.querySelector('[data-usage-credits-modelpick-card]'); if (card === null) return null; const cells = Array.from(card.querySelectorAll('[data-usage-credits-modelpick-class]')).map(function (n) { return { key: n.getAttribute('data-usage-credits-modelpick-class'), label: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-label')), value: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-value')), unit: textOf(n.querySelector('.tpq-usage-credits-modelpick-cell-unit')) } }); return { chips: chips, value: textOf(card.querySelector('.tpq-usage-credits-modelpick-value')), unit: textOf(card.querySelector('.tpq-usage-credits-modelpick-unit')), cells: cells, cardText: card.innerText || '' } })()")
       if (probe18b === null) throw new Error('⑱ 点击后量不到单模型块，不拍')
       if (probe18b.chips.length !== USAGE_MODELPICK_COUNT) throw new Error('⑱ 点击后 chip 数变成 ' + probe18b.chips.length + '，不拍')
       probe18b.chips.forEach(function (chip, index) {
@@ -1708,7 +1699,6 @@ async function main() {
       if (probe18b.value !== valueNeedle18b) throw new Error('⑱ 点击后卡片总值「' + probe18b.value + '」≠「' + valueNeedle18b + '」（fixture 第二项 capacity.tokens），不拍')
       if (probe18b.unit !== 'tokens') throw new Error('⑱ 点击后卡片单位「' + probe18b.unit + '」≠ tokens，不拍')
       assertCells18(probe18b, USAGE_MODELPICK_SECOND.classes, ['input', 'cacheRead', 'output', 'cacheWrite'], '⑱ 第二项')
-      if (probe18b.hint !== hint18Of(USAGE_MODELPICK_SECOND.label)) throw new Error('⑱ 点击后 hint「' + probe18b.hint + '」≠ 期望「' + hint18Of(USAGE_MODELPICK_SECOND.label) + '」，不拍')
       if (/%|Credits|[¥$€£]|元/.test(probe18b.cardText)) throw new Error('⑱ 点击后卡片内出现 % / Credits / 货币符号（' + probe18b.cardText + '），不拍')
       console.log('  ⑱ 点击第 2 枚 chip（' + USAGE_MODELPICK_SECOND.label + '）：' + probe18b.value + ' ' + probe18b.unit + '；' + probe18b.cells.map(function (c) { return c.label + '=' + c.value }).join(' / '))
 

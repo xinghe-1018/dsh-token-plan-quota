@@ -1,6 +1,6 @@
 # README 截图是怎么来的
 
-`docs/images` 里的中英两套截图（中文 15 张、英文 14 张：编号 7 只有中文，编号 12 是只落 `.shots-work/` 的 QA 错误态）里的余额、token 数、日期**全是合成数据**。这个目录就是那台"造图机"。
+`docs/images` 里的中英两套截图（中英各 15 张 PNG + 1 张 GIF；编号 12 是只落 `.shots-work/` 的 QA 错误态）里的余额、token 数、日期**全是合成数据**。这个目录就是那台"造图机"。
 
 ## 为什么不是随手截一张
 
@@ -35,25 +35,31 @@ Protocol 的 `Fetch` 域，把这个响应（外加面板"更新于"按钮 POST 
 `fixture.mjs` 在运行时把它正则读出来比对——以后加字段而 fixture 没跟上，出图会直接报错而不是悄悄拍一张
 宿主永远发不出来的图。
 
-### 2. 用宿主自带的 `?fixture` 拿到"活会话"
+### 2. 假数据只来自拦响应；宿主页面是真的
 
 徽标注入的座位是 `conversation.input.left`，**没有打开的会话就没有那块 DOM**，徽标整个不挂载。
-DeepSeek Harness 的 web 层自带 fixture 模式（URL 加 `?fixture`，客户端会把整个 api 层换成内存假宿主，
-自带种子会话和默认模型），所以：
+旧版宿主的 web 层自带 fixture 模式（URL 加 `?fixture`，客户端把整个 api 层换成内存假宿主，自带种子会话），
+脚本至今仍拼这个参数。**但 0.2.2-rc.5 起宿主已经没有 fixture 模式**：两个客户端包里
+`fixtureModelGroups` 与 `"OpenAI"` 目录常量一个都搜不到，`?fixture` 是空操作，页面就是真实宿主 UI。
 
-- 不需要真凭据、不需要种工作区、不需要原生目录对话框；
-- 图里出现的会话名和模型名也来自宿主的 fixture 常量，不是任何人的真实数据。
+所以"假"只有一层：上面那五个接口的响应被换成 fixture。会话列表、侧栏、模型菜单都是宿主自己的真 UI；
+跑图实例里也没有真实额度可漏——徽标、面板、用量屏的渲染输入全被拦掉了。
+"内测声明"模态在当前宿主走真实 settings 通道，`dismissOnboarding()` 先点「继续」，点不动才隐藏遮罩。
 
-于是"UI 是假的、额度也是假的"——双保险。
-
-### 3. 要"当前模型"和卡片对得上，就得补全假宿主的模型目录
+### 3. 模型目录来自 profile，不再靠改写客户端包
 
 徽标和面板都跟着**当前模型的供应商**走（`lib/client.js` 里按当前模型挑卡的那段：`pickOne()` / `bindOf()`），
-所以一张讲「Token Plan 额度」的图，活动模型必须真的就是 `qwen-token-plan-cn/…`。而假宿主的模型目录只有 DeepSeek 与 OpenAI 两家。
+所以一张讲「Token Plan 额度」的图，活动模型必须真的就是 `qwen-token-plan-cn/…`；⑤⑥⑦ 与 ① 还要在
+DeepSeek / Qwen / MiniMax / OpenAI 四家之间真切换。
 
-补法是在浏览器侧改写那个客户端包里的一段目录常量（`make-shots.mjs` 的 `patchFixtureCatalog`）。
-**不改宿主源码**：`dsh web` 发的是**预构建**的客户端包，改 `packages/client` 下的 src 不重新构建就不生效
-（踩过）。锚点找不到就直接失败——宁可不出图，也不拍一张"当前模型"和卡片对不上的假截图。
+0.2.2-rc.5 没有假宿主目录可改，**目录就是跑图实例 profile 里 `llm-pi-ai` 的 `providers` 声明**（见前置）。
+四家都要在，且每家的 `apiKeyEnv` 必须**解析得到**——凭据解析不到的供应商根本不进选择器
+（实测：本机没有 `OPENAI_API_KEY`，openai 那组整个消失，① 等 `GPT-5` 十秒超时）。造图只切模型、从不发消息，
+借一个已存在的键名即可，值不会被用到。
+
+`make-shots.mjs` 里的 `patchFixtureCatalog`（改写 `dsh-client-connection/client.js` 的目录常量）只服务于旧版假宿主：
+当前宿主发的是组合包，拦截匹配不到它，这段一次都没触发（030 实测）。留着是为了旧宿主仍可出图；
+锚点找不到会直接抛错——宁可不出图，也不拍一张"当前模型"和卡片对不上的假截图。
 
 ## 前置
 
@@ -62,6 +68,7 @@ DeepSeek Harness 的 web 层自带 fixture 模式（URL 加 `?fixture`，客户�
 | Node ≥ 22 | CDP 客户端用全局 `WebSocket`，零 npm 依赖 |
 | Microsoft Edge（或 Chrome） | 只用来跑无头截图，脚本会探两个常见安装路径，找不到用 `--edge` 指定 |
 | 一个装好本插件的 dsh web 实例 | 建议用**独立 `DSH_HOME`** 的实例，别在日常实例上跑（脚本对 3080 默认拒绝） |
+| profile 的模型目录 | `llm-pi-ai.providers` 声明 deepseek / qwen-token-plan-cn / minimax-cn / openai 四家，`apiKeyEnv` 解析得到（见下） |
 | ffmpeg（只有 GIF 需要） | 装在你自己选的目录，**不要加进插件 `dependencies`**：`npm i --no-save --prefix <dir> ffmpeg-static` |
 
 起一个隔离实例（示例）：
@@ -71,6 +78,18 @@ DSH_HOME=/tmp/dsh-quota-demo dsh plugin --profile web add /path/to/dsh-token-pla
 DSH_HOME=/tmp/dsh-quota-demo dsh web --port 3099 --no-open
 ```
 
+profile 的 `cordis.patch.yml` 至少要有这四家（openai 借一个已存在的键名让目录条目可见，造图不发消息）：
+
+```yaml
+- id: llm-pi-ai
+  config:
+    providers:
+      deepseek: { apiKeyEnv: DEEPSEEK_API_KEY, models: [{ id: deepseek-v4.1-flash, name: DeepSeek-V4.1-Flash }] }
+      qwen-token-plan-cn: { apiKeyEnv: QWEN_TOKEN_PLAN_CN_API_KEY, models: [{ id: qwen3.8-flash, name: Qwen3.8 Flash }] }
+      minimax-cn: { apiKeyEnv: MINIMAX_CN_API_KEY, models: [{ id: MiniMax-M3, name: MiniMax-M3 }] }
+      openai: { apiKeyEnv: DEEPSEEK_API_KEY, models: [{ id: gpt-5, name: GPT-5 }] }
+```
+
 ## 跑
 
 ```bash
@@ -78,10 +97,11 @@ node scripts/shots/make-shots.mjs --url http://127.0.0.1:3099 --lang zh --out do
 node scripts/shots/make-shots.mjs --url http://127.0.0.1:3099 --lang en --out docs/images
 ```
 
-`--lang` 决定浏览器语言，而插件界面文案跟着 `document.documentElement.lang` 走，所以中英各跑一次就是两套图。
+`--lang` 决定浏览器语言（同时设 `--accept-lang`），插件界面文案跟着 `document.documentElement.lang` 走、拿不到才退 `navigator.language`，所以中英各跑一次就是两套图。
+**为什么还要 `--accept-lang`**：Edge 的 `--lang` 只管首屏，`Page.reload` 之后 `navigator.language` 会回落到系统语言（本机 zh-CN）；英文套每次 `freshPage()` 都重载，于是徽标是英文、用量整屏却挑了中文（030 实测）。accept-lang 让重载后也保持同一语言，宿主菜单也跟着走。
 新版 `dsh web` 启动时会打印一条带 `?token=…` 的地址（首次访问 303 换 cookie）；**把整条地址原样传给 `--url`**
 即可，脚本会自己接 `fixture` 参数（直接传裸端口会被 401 挡在门外）。
-`--shots` 可以只跑其中几张（默认 `2,3,4,5,6,7,8,9,10,11,13,14,15,16`，`1` 是要 ffmpeg 的 GIF；`12` 只出 QA 错误态、
+`--shots` 可以只跑其中几张（默认 `2,3,4,5,6,7,8,9,10,11,13,14,15,17,18`，`1` 是要 ffmpeg 的 GIF；`12` 只出 QA 错误态、
 不进 `docs/`，所以不在默认集合里）。产物：
 
 | # | 文件 | 证明什么 |
@@ -105,8 +125,8 @@ node scripts/shots/make-shots.mjs --url http://127.0.0.1:3099 --lang en --out do
 
 5/6/7 是同一取景（面板浮在聊天区左上角 + 底部徽标行进同一个裁切框），只差当前模型 ——
 读者要看的正是"换模型时这张卡怎么变"。所以 `panelScope` 设成 `current`（面板只列当前那一家）。
-**英文套没有第 7 张**：那句解释文案宿主只有中文（`lib/index.js` 的 `buildWindowCard` 里 `emptyReason` 那句），
-编一句英文就等于拍假图。
+**第 7 张中英都有**（029② 起）：宿主侧 `emptyReason` / `sourceNote` 补了英文字段，夹具 `noHistoryCard()` 中英双发，
+英文套不再缺这张。
 
 ⑧⑨ 是**整页座位**：从徽标小窗底部的「用量统计」按钮打开，替换会话主区、侧栏保留。所以这两张是
 整视口截图（1280×860、DPR 1），不像 5–7 那样裁切——侧栏和外层壳一起进图，才看得出它确实"是一整页"。
@@ -161,7 +181,7 @@ node scripts/shots/make-shots.mjs --url http://127.0.0.1:3099 --width 768 --out 
 命中率「27.6%」），值由 ⑮ 逐格复算；⑧⑨⑩⑬⑭ 的旧断言已从「整屏无 %」改为「只查 Credits」。
 
 ⑧⑨⑩⑬⑭⑮⑰ 拍之前都先过一道**官方对照就绪断言**：`[data-usage-official]` 存在、`data-stale="0"`、三格
-（官方 / 本机 / 差额）都是非空整数、细分行与说明段非空、块内无 `%` / `Credits`。008 起本机快照成功就会再请求
+（官方 / 本机 / 差额）都是非空整数、说明段非空、块内无 `%` / `Credits`（024 删了细分行，断言同步只查说明段）。008 起本机快照成功就会再请求
 一次 `usage-official`，少了这道断言，图里要么缺一块、要么是「官方取不到」的错误态，而截图本身看不出来。
 
 ⑩ 是 007 的自定义区间，比 ⑧⑨ 多两道关卡，因为一张柱图本身证明不了"查询条件生效了"：
@@ -201,7 +221,7 @@ chip 必须停在「月份」，脚注以外无 `Credits`（012 起 `%` 只来�
 截图启动参数带 `--hide-scrollbars`（全流水线既有取景设定），所以模型列表的滚动条在图上不可见，
 内滚动以「第 5 行被裁切 + `scrollHeight > clientHeight` 断言」体现；真机界面有滚动条。
 首条模型 = `USAGE_COMPOSITION_FIRST_MODEL_ID`，分项行必须同时含四个中文标签、61.5% / 30.8% / 7.7% 三个后缀
-与「命中率 11.1%」，缓存写入为 0 时不许印 `(0%)`。脚注断言含「不是配额比例」与命中率公式；
+与「命中率 11.1%」，缓存写入为 0 时不许印 `(0%)`。脚注断言钉现存两行（024 删了其余说明）：zh「不是官方余额」/「仅统计本机 DSH 发出的调用」，en「not an official balance」/「Only calls made by this DSH instance」；
 `Credits` 按脚注剔除后再查（006 的来源脚注原文就写着「不折算 Credits」）。
 取景与 ⑧⑨⑩⑬⑭⑰ **不同**：这一屏的证据在模型卡上（卡头 + 四行可见行 + 第 5 行被裁切），
 所以脚本把「按模型用量」卡滚到视口上部，断言整卡完整落在视口内、列表高度 ≥100px 才拍；
@@ -232,13 +252,13 @@ en「Computed from the measured ratio on 2026-11-14; refreshed once per day (20:
 `USAGE_CREDITS_DAILY_COMPUTED_AT` 的**读者本地时区**现算（不硬写时区，也不写 UTC 时间戳）；
 ⑤ 模型块：`tabIndex=0` + `role=group` + `aria-label` 等于标题文案，行数 = `USAGE_CREDITS_MODELS.length`（8），
 逐行 `data-model` / 显示名 / `title` 与 fixture 顺序一致，tokens 文本（zh「4.21亿 tokens」/ en「421.06M tokens」）与
-比值文本（zh「1 Credit ≈ 1.1万 tokens」/ en「1 credit ≈ 11K tokens」）逐行等于 fixture 现算值，脚注含「本账期已用 Credits / credits used this cycle」，块内无 `%`；
+比值文本（zh「1 Credit ≈ 1.1万 tokens」/ en「1 credit ≈ 11K tokens」）逐行等于 fixture 现算值，块内无 `%`（024 删了块内脚注）；
 每行还有第二行 `[data-usage-credits-model-classes="1"]`：模板逐字为 zh「每 Credit：输入 {input} · 缓存命中 {cacheRead} · 输出 {output}」/
 en「Per credit: input {input} · cache hit {cacheRead} · output {output}」，三段数值是该模型四类 tokens 各自 ÷ 同一个账号级已用 Credits
 （formatTokens 口径，**不是**三类 tokens 本身），逐行等于 fixture 的 `classes.*.perCredit`；`classes.cacheWrite.perCredit > 0` 才追加
 「· 缓存写入 {tokens} / · cache write {tokens}」，所以首行（cacheWrite=0）文案里不许出现这一截；第二行也不许出现 `%`；
 模型块的 `max-height` 必须是 `252px`、`overflow-y` 是 `auto`；
-⑥ 插入位置：明细 → 折合卡片 → 折算 → 按日提示 → 单模型（019）→ 模型 → 脚注，且整块在官方对照块之后；
+⑥ 插入位置：明细 → 折合卡片 → 折算 → 按日提示 → 模型（023 起单模型独立成块、024 删脚注），且整块在官方对照块之后；
 ⑦ 口径护栏：无货币符号（¥ $ € £ / 元）、无「Credits 剩余」话术、无 `NaN`/`undefined`，
 英文套不混中文、中文套不混 `credits used` 这类英文句式。
 
@@ -248,35 +268,35 @@ en「Per credit: input {input} · cache hit {cacheRead} · output {output}」，
 截图沿用全流水线既有 `--hide-scrollbars`，滚动条在图上不可见，所以「最后一行第二行被容器底边裁掉」就是内滚的视觉证据；
 DOM 里 8 行的第二行文本都是完整的（逐行逐字比对），裁切只发生在 252px 视口边缘，不是 CSS 截断。
 
-取景改了（019）：单模型块插进同一个 `[data-usage-credits]` 后整块 zh 857px / en 874px，1280×860 装不下整块，
+取景改了（019；023 起单模型块是 `[data-usage-credits]` 的兄弟 section，不再插在里面）：两块合计超过 860px，1280×860 装不下，
 所以改成**以「1 Credit 折合」卡片为锚点**——卡片顶吸到视口上部，断言折合卡片、折算行、按日提示**三块各自**
 top ≥ 8px 且 bottom ≤ 视口高 − 8px（块顶 `frameState16.top` ≤ 8），模型块只断言渲染高 ≤ 253px（落在折叠线以下）。
 这样卡片、折算与按日提示都完整，不会把一行字切一半；它的证据是这几段文本和卡片，不是柱图，所以不像 ⑧⑨ 那样从页顶拍。
-重拍产物（019）：zh `docs/images/usage-credits-2d.png` 167,086 B、en `docs/images/en/usage-credits-2d.png` 149,653 B，均 1280×860（DPR 1）。
+重拍产物（030）：zh `docs/images/usage-credits-2d.png` 163,351 B、en `docs/images/en/usage-credits-2d.png` 153,449 B，均 1280×860（DPR 1）。
 
-⑱ 拍同一块下半截的**单模型容量测算**（019）：`[data-usage-credits-modelpick="1"]` 里一排 chip
+⑱ 拍**单模型容量测算**（019；023 起独立成 `[data-usage-single-model="1"]` section，标题由外层
+`h3.tpq-usage-single-model-title` 给；022 删了 hint 与口径脚注）：section 里一排 chip
 （`[data-usage-credits-modelpick-chip]`，`data-model` 存模型 id）加一张结果卡（`[data-usage-credits-modelpick-card="1"]`）。
-断言：块唯一；标题逐字 zh「如果只用这一个模型」/ en「If you used only this model」；chips 是 `role="group"` 且
+断言：section 唯一；标题逐字 zh「如果只用单个模型」/ en「If you used a single model」；chips 是 `role="group"` 且
 `aria-label` 等于标题，chip 数 = fixture 里可算容量的模型数（8），逐枚 `data-model` 按 fixture 顺序、文案 = 模型名、
 `title` = 完整 `provider/model`，默认**只有第一枚** `data-selected="1"` 且 `aria-pressed="true"`；结果卡唯一，
 标签 zh「折算可用 tokens」/ en「Derived capacity」，总值 = `formatTokens(capacity.tokens)`（zh「9.06亿」/ en「905.57M」）
 加单位 `tokens`；分项格顺序固定 **input → cacheRead → output**，标签 zh「输入 / 缓存命中 / 输出」、
 en「input / cache hit / output」，逐格数值等于 `formatTokens(capacity.classes[key])`，首项 `cacheWrite` 容量为 0
-所以**不许出现第四格**；网格 `display: grid` 三轨；提示行逐字含模型名与「全部 80000 Credits」/「all 80000 credits」；
-脚注逐字（分子是本机用量、分母是账号级已用 Credits）；卡内无 `%`、`Credits`、货币符号与 `NaN`/`undefined`；
-插入顺序 明细 → 折合卡片 → 折算 → 按日提示 → 单模型 → 模型 → 脚注。
+所以**不许出现第四格**；网格 `display: grid` 三轨；卡内无 `%`、`Credits`、货币符号与 `NaN`/`undefined`；
+插入顺序 Credits 换算块 → 单模型块（兄弟 section），块内 chips → 卡片。
+夹具不带 `estimate` ⇒ 走 capacity 口径，025 的夜间说明不渲染。
 然后用**真鼠标点击**（`Input.dispatchMouseEvent`）第二枚 chip（`qwen3.8-flash`）：选中态互换、总值变成
 `formatTokens(SECOND.tokens)`（zh「8.69亿」/ en「869.12M」）、四格变成 input / cacheRead / output / **cacheWrite**
-（第四格标签 zh「缓存写入」/ en「cache write」）且逐格等于该模型夹具容量、提示行换成新模型名。
+（第四格标签 zh「缓存写入」/ en「cache write」）且逐格等于该模型夹具容量。
 取景以「1 Credit 折合」卡片顶边为锚（`top = 8`；锚单模型块的话上边界会切在卡片中间、露出半行数值），
 断言 pick 块 top ≥ 8 / bottom ≤ 视口高 − 8 / 高 ≥ 160，卡片四边同样在视口内，并在滚动之后**再量一次**总值与格数，
-确认没有回落到默认项。重拍产物（019）：zh `docs/images/usage-credits-model.png` 162,816 B、
-en `docs/images/en/usage-credits-model.png` 142,295 B，均 1280×860（DPR 1）。
+确认没有回落到默认项。重拍产物（030）：zh `docs/images/usage-credits-model.png` 154,294 B、
+en `docs/images/en/usage-credits-model.png` 147,491 B，均 1280×860（DPR 1）。
 
 ⑪ 是 008 的官方账号侧对照条，比 ⑩ 多一层"两个来源不许混"：三格（官方 / 本机 / 差额）必须与**各自的 fixture**
 逐个相等——官方取 `makeUsageOfficialSnapshot` 的 `totals.tokens`，本机取 `makeUsageSnapshot` 的
-`totals.tokens`，差额按官方 − 本机带符号比对 `data-sign`（`pos` / `neg` / `zero`）；下方细分用官方 totals 的
-input / cacheRead / output，三个数字必须在一行里对得上（顺序不作为契约，按多重集比）。说明段要同时含两层意思：
+`totals.tokens`，差额按官方 − 本机带符号比对 `data-sign`（`pos` / `neg` / `zero`）。说明段要同时含两层意思（024 起官方块只剩三格 + 说明段，细分行已删）：
 官方数字含其他设备、其他客户端用同一 Key 发出的调用；官方口径是 Token 总数，输入侧已含缓存读取（两项不相加）。
 脚注以外不许出现 "Credits"（那句脚注原文就写着不折算 Credits）；012 起 `%` 只允许来自构成比与命中率（白名单段）。
 
@@ -291,7 +311,7 @@ input / cacheRead / output，三个数字必须在一行里对得上（顺序不
 
 ## 两个静默失败的坑（都变成断言了）
 
-- **「内测声明」模态在 fixture 模式下关不掉**：假宿主没有 settings 写入通道，
+- **「内测声明」模态可能压住徽标**：旧假宿主没有 settings 写入通道，
   `WelcomeNoticeStore.acknowledge()` 永远判失败，点「继续」只会亮出「暂时无法保存确认状态」那行错误——
   它正好压在徽标上，于是图里"面板有了、徽标没了"，而脚本一路绿。现在 `dismissOnboarding()` 先按标题定位
   到模态自己再点（不能用宽的 `[class*="dialog"]`：额度面板本身就是 `role="dialog"`），点不动就把这层宿主

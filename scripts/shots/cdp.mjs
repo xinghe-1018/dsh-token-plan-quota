@@ -81,6 +81,10 @@ export async function launchEdge(options = {}) {
     '--disable-features=Translate',
     '--hide-scrollbars',
     `--lang=${options.lang ?? 'zh-CN'}`,
+    // --lang 只定首屏：重载后 navigator.language 会回落到系统语言（本机 zh-CN），
+    // 插件 pickLocale() 退到 navigator 时就挑中文——英文整套因此拍出中文用量屏（030 实测）。
+    // accept-lang 让重载后也保持同一语言，宿主自己的菜单也跟着走，少一处文案翻车面。
+    `--accept-lang=${options.lang ?? 'zh-CN'}`,
     `--window-size=${options.width ?? 1280},${options.height ?? 800}`,
     'about:blank',
   ]

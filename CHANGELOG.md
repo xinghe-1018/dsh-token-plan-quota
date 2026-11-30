@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-11-30
+
 ### Fixed
 
 - **徽标浮层底栏与面板上半颜色不一致（029⑤，实机反馈）**：玻璃皮肤类插件（如 wallpaper-engine-glass）把宿主令牌
@@ -1284,6 +1286,7 @@ All notable changes to this project are documented here. The format follows
 > 注：本仓库的公开历史始于 0.2.0（根提交即 `feat: dsh-token-plan-quota v0.2`），
 > 0.1.0 没有对应提交，因此**不打 `v0.1.0` tag**——留一个指向不存在的 tag 的链接就是假链接。
 
+[0.6.2]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.4.13...v0.5.0

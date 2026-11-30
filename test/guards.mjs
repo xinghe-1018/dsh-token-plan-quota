@@ -2057,13 +2057,14 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   const src21 = readFileSync(join(ROOT, 'lib', 'client.js'), 'utf8')
   const footStart21 = src21.indexOf('.tpq-panel-foot{')
   const footRule21 = footStart21 < 0 ? '' : src21.slice(footStart21, src21.indexOf('}', footStart21) + 1)
-  ok('021 底栏 sticky 粘底（position:sticky + bottom:0）',
-    footRule21.includes('position:sticky') && footRule21.includes('bottom:0'))
+  /* 029⑤ 起「常驻底边」改由结构保证（底栏是 .tpq-body 的 flex 兄弟、在 .tpq-scroll 之外），
+     sticky 与自带背景一起撤掉；新不变量见第 31 节。 */
+  ok('021/029⑤ 底栏靠结构常驻（flex:none，不再 position:sticky）',
+    footRule21.includes('flex:none') && !footRule21.includes('position:sticky'))
   ok('021 底栏负外边距抵消 .tpq-body 的 12px/14px 内边距（铺满整宽）',
     footRule21.includes('margin:8px -14px -12px') && footRule21.includes('padding:0 14px 8px'))
-  ok('021 底栏背景走面板同一主题变量、不写裸色 / transparent',
-    /background:var\(--dsw-alias-bg-overlay/.test(footRule21)
-      && !/background:(?:#|transparent|rgba\()/.test(footRule21))
+  ok('029⑤ 底栏不画任何背景（半透明主题令牌下二次合成会出色差）',
+    !/background/.test(footRule21))
   ok('021 底栏不用绝对定位（绘制层不压住 .tpq-resize 手柄）',
     !footRule21.includes('position:absolute') && /\.tpq-resize\{position:absolute/.test(src21))
   ok('021 底栏内间距与焦点环由子选择器补、不改全局 .tpq-updated',
@@ -2559,6 +2560,44 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
     src4.includes('const sourceLine = typeof card.sourceNote === "string"')
       && /const sourceLine = [^\n]*fieldOf\(card, "sourceNote"\)/.test(src4))
   ok('029④ 徽标 tooltip 不再直接插值中文原字段', !src4.includes('${card.sourceNote}'))
+}
+
+/* ── 第 31 节：徽标浮层在玻璃皮肤下的色差（spec 029⑤）────────────────────────
+ * 取证：用户实机截图里浮层上半 rgb(49,53,73)、底栏 rgb(35,36,46)，一条横向接缝。
+ * 真因不是配色写错，而是**前提被推翻**：021 的注释假设 --dsw-alias-bg-overlay 一定不透明，
+ * 但 wallpaper-engine-glass 把该令牌改写成 color-mix(…, transparent)。半透明背景在面板上
+ * 合成一次、底栏再合成一次 = 二次合成，底栏必然偏离面板色（亮底更暗、暗底更亮）。
+ * 修法：结构分离 —— 内容进 .tpq-scroll 自己滚，底栏在滚动区之外且不画背景。
+ * 这里钉的是「不再依赖令牌不透明」这条新不变量，任何一处回潮都要报。 */
+{
+  const src5 = readFileSync(join(ROOT, 'lib', 'client.js'), 'utf8')
+  const at = (needle) => { const i = src5.indexOf(needle); return i < 0 ? '' : src5.slice(i, src5.indexOf('}', i) + 1) }
+  const foot5 = at('.tpq-panel-foot{')
+  const body5 = at('.tpq-body{')
+  const scroll5 = at('.tpq-scroll{')
+  ok('029⑤ 底栏规则里没有 background（任何形式都不许：var / 裸色 / transparent 以外也一样）',
+    foot5 !== '' && !/background/.test(foot5), foot5)
+  ok('029⑤ 底栏不是定位元素（sticky/absolute/fixed 都不许，绘制层让给 .tpq-resize）',
+    !/position:/.test(foot5), foot5)
+  ok('029⑤ .tpq-body 是 flex 列且 overflow:hidden（自己不滚，才裁得住内容）',
+    body5.includes('display:flex') && body5.includes('flex-direction:column')
+      && body5.includes('overflow:hidden') && !body5.includes('overflow:auto'), body5)
+  ok('029⑤ .tpq-scroll 承担滚动：flex:1 1 auto + min-height:0 + overflow:auto',
+    scroll5.includes('flex:1 1 auto') && scroll5.includes('min-height:0')
+      && scroll5.includes('overflow:auto'), scroll5)
+  ok('029⑤ .tpq-scroll 负外边距 + 同值内边距（滚动条仍贴面板右缘、内容仍内缩 14px）',
+    scroll5.includes('margin:0 -14px') && scroll5.includes('padding:0 14px'), scroll5)
+  ok('029⑤ DOM：.tpq-scroll 建在 .tpq-body 里、底栏建在它之外',
+    /className: "tpq-body", style: bodyStyle \},[\s\S]{0,400}className: "tpq-scroll" \},/.test(src5)
+      && src5.indexOf('className: "tpq-scroll"') < src5.indexOf('className: "tpq-panel-foot"')
+      && src5.indexOf('className: "tpq-title"') > src5.indexOf('className: "tpq-scroll"'))
+  /* 悬浮态：body 默认 content-box，height:100% 之外再加 24px 内边距 → 比面板高 24px，
+     底栏被 .tpq-panel 的 overflow:hidden 切掉下半截（实测 foot bottom 395 > 面板 384）。 */
+  ok('029⑤ 悬浮态 body 补 border-box（底栏不再被面板裁掉）',
+    src5.includes('.tpq-panel[data-float="1"] .tpq-body{box-sizing:border-box}')
+      && src5.includes('.tpq-panel[data-float="1"] .tpq-body{max-height:none;height:100%}'))
+  ok('029⑤ 面板背景仍走主题令牌（玻璃观感保住，不是把浮层压成不透明）',
+    /background:var\(--dsw-alias-bg-overlay/.test(at('.tpq-panel{')))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

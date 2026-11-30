@@ -92,7 +92,35 @@
 
 DOM、文案、类名、路由、配置键均不变。
 
+## ⑤ 徽标浮层底栏（DOM 与 CSS 契约变更，文案与 props 不变）
+
+**被推翻的前提**：021 让底栏 `position:sticky` 粘在滚动容器底边，并刷一遍
+`background:var(--dsw-alias-bg-overlay,…)` 挡住身后滚过的内容；注释明写「必须不透明」。
+宿主自带令牌确实不透明（暗色 `#61666b`），但壁纸玻璃类插件会把同一个令牌改写成
+`color-mix(…, transparent)`。半透明色在面板上合成一次、底栏再合成一次 = 二次合成，
+底栏必然偏离面板色：亮底更暗、暗底更亮。实测平坦亮底 `rgb(90,100,150)` 上，
+面板 `rgb(49,53,73)`、底栏 `rgb(35,36,46)`（R 差 14），与用户截图一致。
+
+**新契约**（结构分离，底栏不再依赖令牌不透明）：
+
+- DOM：`.tpq-body` 的第一个子元素是新增的 `.tpq-scroll`，标题栏 / 吞吐行 / 全部卡片都在它里面；
+  `.tpq-panel-foot` 仍是 `.tpq-body` 的**最后一个**子元素，但在 `.tpq-scroll` 之外。
+- `.tpq-body`：`overflow:hidden` + `display:flex` + `flex-direction:column`，只限高与布局，自己不滚。
+- `.tpq-scroll`：`flex:1 1 auto` + `min-height:0` + `overflow:auto` + `overscroll-behavior:contain`；
+  `margin:0 -14px` + `padding:0 14px` 让滚动视口铺满整宽（滚动条仍贴面板右缘）、内容仍内缩 14px。
+- `.tpq-panel-foot`：`flex:none`，**不写 background、不写 position**。它透出的就是面板那一层，
+  所以上下永远同色，玻璃观感也保住。负外边距与子选择器间距、焦点环全部沿用 021。
+- 悬浮态补 `.tpq-panel[data-float="1"] .tpq-body{box-sizing:border-box}`：body 默认 content-box，
+  `height:100%` 之外再加 24px 内边距会比面板高出 24px，底栏被 `.tpq-panel` 的 `overflow:hidden` 切掉下半截。
+
+**可证伪判据**：底栏规则里出现任何 `background` 或 `position`；`.tpq-body` 回到 `overflow:auto`；
+`.tpq-scroll` 不在 DOM 里或底栏被卷进去；悬浮态 border-box 规则消失。guards 第 31 节逐条钉住，
+三处变异（底栏背景回潮 / 滚动容器改名 / border-box 撤销）实测都能报。
+
+**几何影响（如实记）**：面板外框与标题、卡片位置不变；底栏在锚定态下移 12px（贴齐面板内底边，
+正是 021 负外边距的本意，旧 sticky 约束把它顶高了 12px），悬浮态不再被裁掉 12px。
+
 ## 计数
 
 - 依赖、路由、配置键、出站主机均不变。
-- COPY 键数：②不新增客户端 COPY 键（英文文案由宿主随卡片发来）；③新增四个（`usageDaysField` / `usagePresetLabel` / `usageColModel` / `usageColTotal`），中英各一；④不新增（纯内部结构 + 一处取值口径）。
+- COPY 键数：②不新增客户端 COPY 键（英文文案由宿主随卡片发来）；③新增四个（`usageDaysField` / `usagePresetLabel` / `usageColModel` / `usageColTotal`），中英各一；④不新增（纯内部结构 + 一处取值口径）；⑤不新增（纯 DOM/CSS 结构）。

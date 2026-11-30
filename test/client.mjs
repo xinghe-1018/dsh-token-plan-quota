@@ -2555,6 +2555,18 @@ async function mountUsage(options = {}) {
     findNodes(tree, 'tpq-panel-foot').length === 1
       && (body?.children ?? []).at(-1)?.props?.className === 'tpq-panel-foot',
     JSON.stringify((body?.children ?? []).map(node => node?.props?.className)))
+  /* 029⑤ 回归：底栏与滚动内容**结构分离**。旧结构里底栏是滚动内容的 sticky 兄弟，必须自带
+     背景才挡得住身后的内容；而玻璃皮肤把 --dsw-alias-bg-overlay 改成半透明后，那层背景会
+     二次合成、底栏比面板上半暗一截。现在内容独立进 .tpq-scroll，底栏在滚动区之外。 */
+  const scrollArea = findNodes(tree, 'tpq-scroll')[0]
+  ok('029⑤ 滚动内容独立成 .tpq-scroll（body 的第一个子元素，标题与卡片都在里面）',
+    (body?.children ?? [])[0]?.props?.className === 'tpq-scroll'
+      && findNodes(scrollArea, 'tpq-title').length === 1
+      && findNodes(scrollArea, 'tpq-card').length > 0,
+    JSON.stringify((body?.children ?? []).map(node => node?.props?.className)))
+  ok('029⑤ 底栏在 .tpq-scroll 之外（内容滚不到它后面，它才不必自带背景）',
+    findNodes(scrollArea, 'tpq-panel-foot').length === 0
+      && findNodes(tree, 'tpq-panel-foot').length === 1)
   check('021 底栏里依次是「更新于」与「用量统计」（顺序不变）',
     (foot?.children ?? []).map(node => node?.props?.className), ['tpq-updated', 'tpq-usage-entry'])
   ok('021 底栏两按钮仍是原生 button（Tab 可达、语义不变）',
@@ -2565,15 +2577,25 @@ async function mountUsage(options = {}) {
   const code = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
   const cssStart = code.indexOf('.tpq-panel-foot{')
   const footRule = cssStart < 0 ? '' : code.slice(cssStart, code.indexOf('}', cssStart) + 1)
-  ok('021 CSS 底栏 sticky 粘底（position:sticky + bottom:0）',
-    footRule.includes('position:sticky') && footRule.includes('bottom:0'), footRule)
+  /* 029⑤：「常驻底边」的实现从 sticky 换成结构分离（flex 兄弟 + 独立滚动区），
+     旧断言钉的 position:sticky 正是被推翻的那条前提，这里改钉新机制。 */
+  ok('029⑤ CSS 底栏靠结构常驻（flex:none，不再 position:sticky）',
+    footRule.includes('flex:none') && !footRule.includes('position:sticky'), footRule)
+  const bodyStart = code.indexOf('.tpq-body{')
+  const bodyRule = bodyStart < 0 ? '' : code.slice(bodyStart, code.indexOf('}', bodyStart) + 1)
+  ok('029⑤ .tpq-body 只限高与布局、滚动交给 .tpq-scroll',
+    bodyRule.includes('overflow:hidden') && bodyRule.includes('display:flex')
+      && bodyRule.includes('flex-direction:column')
+      && /\.tpq-scroll\{[^}]*overflow:auto/.test(code), bodyRule)
   ok('021 CSS 底栏负外边距抵消 .tpq-body 的 12px/14px 内边距（铺满整宽）',
     footRule.includes('margin:8px -14px -12px') && footRule.includes('padding:0 14px 8px'))
-  // 背景必须是面板同一个主题变量（fallback 与 .tpq-panel 一致），不能写成裸色或 transparent，
-  // 否则滚动内容会从底栏后面透出来。
-  ok('021 CSS 底栏背景走面板同一主题变量（不写裸色 / transparent）',
-    /background:var\(--dsw-alias-bg-overlay/.test(footRule)
-      && !/background:(?:#|transparent|rgba\()/.test(footRule))
+  /* 029⑤ 回归：底栏**一律不画自己的背景**。旧写法 background:var(--dsw-alias-bg-overlay…)
+     的前提是「该令牌一定不透明」；玻璃皮肤（wallpaper-engine-glass）把它改写成
+     color-mix(…, transparent)，于是面板合成一次、底栏再合成一次 —— 实测平坦亮底上
+     面板 rgb(49,53,73)、底栏 rgb(35,36,46)，就是用户截图里那条横向接缝。
+     底栏不画背景 ⇒ 透出的正是面板那一层，上下永远同色，玻璃观感也保住。 */
+  ok('029⑤ CSS 底栏不画任何背景（半透明主题令牌下会二次合成出色差）',
+    !/background/.test(footRule), footRule)
   ok('021 CSS 底栏不用绝对定位（不抢 .tpq-resize 手柄的绘制层）', !footRule.includes('position:absolute'))
   ok('021 CSS 底栏内的间距与焦点环由子选择器补（全局 .tpq-updated 规则不动）',
     code.includes('.tpq-panel-foot>.tpq-updated{margin-top:0}')

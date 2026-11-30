@@ -185,6 +185,11 @@ dsh plugin --profile web add ./dsh-token-plan-quota        # 本地目录
   数字行一律 `font-variant-numeric:lining-nums tabular-nums`（029 起全仓库统一空格分隔——逗号写法会让整条声明
   作废、计算值回落 `normal`，等宽数字于是从未生效，徽标每刷新一次横向抖一下）；
   所有动效尊重 `prefers-reduced-motion`。
+- **底栏与面板永远同色，玻璃/半透明主题也一样**：「更新于 / 用量统计」那条底栏在滚动区之外、**自己不画背景**，
+  透出的就是面板那一层。旧写法给底栏也刷一遍 `--dsw-alias-bg-overlay`，前提是这个令牌不透明；
+  壁纸玻璃类插件把它改写成 `color-mix(…, transparent)` 后，同一层半透明色合成两次，底栏就比上半暗一截
+  （亮底实测面板 `rgb(49,53,73)`、底栏 `rgb(35,36,46)`）。现在内容归 `.tpq-scroll` 自己滚，底栏不参与滚动，
+  既不需要遮挡背景，也不会被面板裁掉。
 - `panelScope: current`（默认）只列当前模型供应商的卡；想全看设 `"all"`。
 - **"实测"在本文只有一个意思**：本地账本算出来的数，不是官方余量。它出现在三处——明细里的「本实例实测用量」块
   （`showInstanceWindow` 管这块的显隐）、任意供应商的 `window:<provider>` 卡、以及内置的 `token-plan-window`
@@ -559,15 +564,15 @@ Key 引用名可在 `sources` 条目里用 `bearerRef` / `cookieRef` 覆盖。
 ```bash
 npm run check                      # 下面七步一次跑完
 node test/host.mjs                 # 1089 项，离线
-node test/client.mjs               # 1437 项，假 React/DOM/fetch
-node test/guards.mjs               # 719 项，门禁自身的行为矩阵（应报 / 应放行）
+node test/client.mjs               # 1440 项，假 React/DOM/fetch
+node test/guards.mjs               # 727 项，门禁自身的行为矩阵（应报 / 应放行）
 node scripts/check-manifest.mjs    # 清单自检（安装性、出站主机、许可证、零依赖）
 node scripts/check-docs.mjs        # README 的可核实声明必须与代码一致
 node scripts/check-refs.mjs        # 活文档里不得出现「文件:行号」引用
 node scripts/check-submission.mjs  # 插件目录站投稿条目的自检
 ```
 
-`check-docs` 不是装饰：它把「DEFAULTS 26 个键、配置表 27 行、8 个数据源、声明 8 个出站主机、测试 1089/1437 项 + guards 719 项」这些写在 README
+`check-docs` 不是装饰：它把「DEFAULTS 26 个键、配置表 27 行、8 个数据源、声明 8 个出站主机、测试 1089/1440 项 + guards 727 项」这些写在 README
 里的数字拿去和代码与实跑结果对，**数字漂了就 CI 红**（已用反向用例验证它真的会失败）。
 
 测试跨平台（临时目录取 `os.tmpdir()`，不依赖真实 `~/.dsh`），CI 跑 node 20/22 × ubuntu/windows/macos，

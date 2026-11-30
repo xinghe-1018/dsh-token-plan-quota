@@ -10,6 +10,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **徽标浮层底栏与面板上半颜色不一致（029⑤，实机反馈）**：玻璃皮肤类插件（如 wallpaper-engine-glass）把宿主令牌
+  `--dsw-alias-bg-overlay` 改写成 `color-mix(…, transparent)`，而 021 的底栏为了挡住身后滚过的内容，
+  也刷了一遍同一个令牌——半透明色合成两次，底栏就比面板上半暗一截（平坦亮底实测面板 `rgb(49,53,73)`、
+  底栏 `rgb(35,36,46)`）。改成**结构分离**：滚动内容独立进 `.tpq-scroll`，底栏作为 `.tpq-body` 的 flex 兄弟
+  留在滚动区之外，**不再自带背景**，透出的就是面板那一层，上下永远同色，玻璃观感也保住。
+  顺带修悬浮态底栏被裁：body 默认 content-box，`height:100%` 之外再加 24px 内边距，比面板高出 24px，
+  底栏被面板的 `overflow:hidden` 切掉下半截；补一条 `box-sizing:border-box` 后底栏完整可见。
+  底栏在锚定态因此下移 12px、贴齐面板内底边（正是 021 负外边距的本意，旧 sticky 约束把它顶高了）。
 - **徽标悬停提示的来源说明在英文界面仍是中文（029② 的第四个渲染点，随 029④ 一并修）**：② 把卡头 `headerTitle`、
   `.tpq-hint`、`.tpq-note` 三处改成按界面语言取字段，漏了徽标自己的 `title`——它末尾也挂一句「来源: …」。
   现在同样走 `fieldOf(card, "sourceNote")`（缺英文回落中文，与浮层同口径）；判断"有没有这一行"仍看中文字段在不在。

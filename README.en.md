@@ -220,6 +220,13 @@ Two invariants:
   space-separated form - a comma makes the entire declaration invalid and the computed value falls back to
   `normal`, so tabular figures never applied and the badge shifted sideways on every refresh);
   every animation respects `prefers-reduced-motion`.
+- **The footer always matches the panel, including under glass / translucent themes**: the "updated / usage"
+  strip sits outside the scroll area and **paints no background of its own**, so what shows through is the
+  panel's own layer. The old rule painted `--dsw-alias-bg-overlay` on the footer too, assuming that token is
+  opaque; wallpaper-glass plugins rewrite it as `color-mix(…, transparent)`, and compositing the same
+  translucent colour twice made the footer a shade darker than the rest (measured on a light backdrop:
+  panel `rgb(49,53,73)`, footer `rgb(35,36,46)`). Content now scrolls inside `.tpq-scroll` on its own; the
+  footer neither needs to mask anything nor gets clipped by the panel.
 - `panelScope: current` (default) lists only the current provider's cards; set `"all"` to see every source.
 - **"Measured" has exactly one meaning in this document**: a number computed from the local ledger, never an
   official balance. It appears in three places - the "this instance, measured" block in the panel (that is what
@@ -664,8 +671,8 @@ see [`SECURITY.md`](https://github.com/xinghe-1018/dsh-token-plan-quota/blob/mai
 ```bash
 npm run check                       # all seven steps below
 node test/host.mjs                  # 1089 assertions, offline
-node test/client.mjs                # 1437 assertions, fake React/DOM/fetch
-node test/guards.mjs                # 719 assertions: behaviour matrices of the gates themselves
+node test/client.mjs                # 1440 assertions, fake React/DOM/fetch
+node test/guards.mjs                # 727 assertions: behaviour matrices of the gates themselves
 node scripts/check-manifest.mjs     # manifest self-check (installability, outbound hosts, license, zero deps)
 node scripts/check-docs.mjs         # every verifiable claim in the READMEs must match the code
 node scripts/check-refs.mjs         # living docs must not cite "file:line" locations
@@ -673,7 +680,7 @@ node scripts/check-submission.mjs   # directory-submission entry self-check
 ```
 
 `check-docs` is not decoration: it takes the numbers written in these READMEs - "26 DEFAULTS keys, a 27-row
-config table, 8 sources, 8 declared outbound hosts, 1089/1437 tests plus 719 guards assertions" - and checks them against
+config table, 8 sources, 8 declared outbound hosts, 1089/1440 tests plus 727 guards assertions" - and checks them against
 the code and a real test run, so a drifting number turns CI red (verified with a deliberately broken copy that it does
 fail).
 

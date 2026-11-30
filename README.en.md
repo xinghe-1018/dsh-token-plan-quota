@@ -350,6 +350,18 @@ conversation main area and keeps the sidebar; `Esc` or the `✕` in the title ro
 - **The model ranking scrolls inside its card**: the list is capped at about four rows and a thin scrollbar
   reveals the rest; the container itself is `Tab`-focusable so keyboard and screen-reader users can scroll it.
   No amount of models can push the official comparison or the footnote off screen.
+- **Per-model usage is a set of aligned columns, not a dot-separated string** (029③): seven columns per row
+  (model / total / input / output / cache hits / cache writes / hit rate). The header and the data rows share one
+  CSS column template, figures are right-aligned with tabular numerals, so a column can be read straight down.
+  On narrow viewports (≤640px) the header collapses and each row stacks, with every cell printing its own column
+  name back (`data-label`) instead of ellipsising the number.
+- **The bar chart carries a vertical scale** (029③): dashed gridlines at 25 / 50 / 75 / 100% of the peak plus a
+  tick column (0 to peak) in the right-hand gutter. The ticks live outside the scrolling canvas, so they stay put
+  while you scroll back to earlier bars; an all-zero range draws no scale (no peak, no magnitude).
+- **The control bar is three separate groups** (029③): the preset chips (today / 7 / 30 / 90 / custom / by month),
+  the days input with its own visible "Days" label, and the 2D / 3D switch. The input used to sit in the same
+  container with the same look as the presets - a screen reader could tell them apart by `aria-label`, eyes could not.
+  At ≤900px the whole control bar drops to its own line rather than wrapping in the middle of a group.
 - **The screen scrolls as one page**: the whole panel sits in a scroll viewport (`data-usage-scroll="1"`, thin
   scrollbar, `Tab`-focusable, `PageDown` / `End` work), so content taller than the host's main seat is no longer
   clipped; the model ranking keeps its own in-card scroll and the two scroll independently.
@@ -652,8 +664,8 @@ see [`SECURITY.md`](https://github.com/xinghe-1018/dsh-token-plan-quota/blob/mai
 ```bash
 npm run check                       # all seven steps below
 node test/host.mjs                  # 1088 assertions, offline
-node test/client.mjs                # 1423 assertions, fake React/DOM/fetch
-node test/guards.mjs                # 669 assertions: behaviour matrices of the gates themselves
+node test/client.mjs                # 1427 assertions, fake React/DOM/fetch
+node test/guards.mjs                # 693 assertions: behaviour matrices of the gates themselves
 node scripts/check-manifest.mjs     # manifest self-check (installability, outbound hosts, license, zero deps)
 node scripts/check-docs.mjs         # every verifiable claim in the READMEs must match the code
 node scripts/check-refs.mjs         # living docs must not cite "file:line" locations
@@ -661,7 +673,7 @@ node scripts/check-submission.mjs   # directory-submission entry self-check
 ```
 
 `check-docs` is not decoration: it takes the numbers written in these READMEs - "26 DEFAULTS keys, a 27-row
-config table, 8 sources, 8 declared outbound hosts, 1088/1423 tests plus 669 guards assertions" - and checks them against
+config table, 8 sources, 8 declared outbound hosts, 1088/1427 tests plus 693 guards assertions" - and checks them against
 the code and a real test run, so a drifting number turns CI red (verified with a deliberately broken copy that it does
 fail).
 

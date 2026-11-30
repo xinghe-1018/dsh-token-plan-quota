@@ -285,6 +285,14 @@ dsh plugin --profile web add ./dsh-token-plan-quota        # 本地目录
   滚动都会收起）。浮层只报绝对 token，不派生百分比，也不折算 Credits。
 - **模型排行在卡内滚动**：列表高度封顶（约 4 行），更多模型用细滚动条翻；容器本身可 `Tab` 聚焦，
   键盘与读屏都能滚。这样模型再多也不会把官方对照和脚注挤出屏幕。
+- **按模型用量是对齐的列，不是一串点号**（029③）：一行七列（模型 / 总计 / 输入 / 输出 / 缓存命中 /
+  缓存写入 / 缓存命中率），表头与数据行共用同一条 CSS 列模板，数字右对齐、等宽数位，可以逐列往下比。
+  窄屏（≤640px）表头收起、每行堆成两行，列名由格子自己印回来（`data-label`），不把数字截成省略号。
+- **柱状图有纵轴量纲**（029③）：峰值的 25 / 50 / 75 / 100% 四条虚线网格 + 右侧一列刻度（0 至峰值）。
+  刻度挂在图的右侧留白里，横向滚动看更早的柱子时刻度不动；全零区间不画刻度（没有峰值就没有量纲）。
+- **控制条三组分开**（029③）：预设 chips（今日 / 7 / 30 / 90 / 自定义 / 按月）是一组、天数输入框自带
+  可见标签「天数」、2D / 3D 是一组。过去输入框与预设 chip 同容器同外观，读屏靠 `aria-label` 能分辨、眼睛不能。
+  视口 ≤900px 时整条控制条下沉一行，不在三组中间折行。
 - **整页可上下滚动**：整屏包在一层滚动视口里（`data-usage-scroll="1"`，细滚动条、可 `Tab` 聚焦、
   `PageDown` / `End` 可滚），内容比宿主主区高时不再被裁；模型排行仍是卡内滚动，两层各自独立。
 - **模型名取自会话 header 的真值**：某段切片没有新的 header 时，沿用该会话上一次声明的 `provider/model`，
@@ -551,15 +559,15 @@ Key 引用名可在 `sources` 条目里用 `bearerRef` / `cookieRef` 覆盖。
 ```bash
 npm run check                      # 下面七步一次跑完
 node test/host.mjs                 # 1088 项，离线
-node test/client.mjs               # 1423 项，假 React/DOM/fetch
-node test/guards.mjs               # 669 项，门禁自身的行为矩阵（应报 / 应放行）
+node test/client.mjs               # 1427 项，假 React/DOM/fetch
+node test/guards.mjs               # 693 项，门禁自身的行为矩阵（应报 / 应放行）
 node scripts/check-manifest.mjs    # 清单自检（安装性、出站主机、许可证、零依赖）
 node scripts/check-docs.mjs        # README 的可核实声明必须与代码一致
 node scripts/check-refs.mjs        # 活文档里不得出现「文件:行号」引用
 node scripts/check-submission.mjs  # 插件目录站投稿条目的自检
 ```
 
-`check-docs` 不是装饰：它把「DEFAULTS 26 个键、配置表 27 行、8 个数据源、声明 8 个出站主机、测试 1088/1423 项 + guards 669 项」这些写在 README
+`check-docs` 不是装饰：它把「DEFAULTS 26 个键、配置表 27 行、8 个数据源、声明 8 个出站主机、测试 1088/1427 项 + guards 693 项」这些写在 README
 里的数字拿去和代码与实跑结果对，**数字漂了就 CI 红**（已用反向用例验证它真的会失败）。
 
 测试跨平台（临时目录取 `os.tmpdir()`，不依赖真实 `~/.dsh`），CI 跑 node 20/22 × ubuntu/windows/macos，

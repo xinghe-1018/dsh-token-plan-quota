@@ -4347,12 +4347,24 @@ function hoverPointer(bundle, tree, index, clientX = 40, clientY = 60) {
   check('T012 模型顺序不变（按 tokens 降序：qwen 在前）',
     models.map((row) => collectText(findNodes(row, 'tpq-usage-model-id')[0]).join('')),
     ['qwen/qwen3-max', 'deepseek/deepseek-chat'])
-  check('T012 首条模型第二行逐字（占比分母 = 该模型 tokens）',
-    collectText(findNodes(models[0], 'tpq-usage-model-splits')[0]).join(''),
-    '输入 40.0万 (61.5%) · 输出 20.0万 (30.8%) · 缓存命中 5.0万 (7.7%) · 缓存写入 0 · 命中率 11.1%')
-  check('T012 第二条模型第二行逐字（50,000 / 350,000 = 14.3%，命中率 50,000 / 300,000 = 20%）',
-    collectText(findNodes(models[1], 'tpq-usage-model-splits')[0]).join(''),
-    '输入 20.0万 (57.1%) · 输出 10.0万 (28.6%) · 缓存命中 5.0万 (14.3%) · 缓存写入 0 · 命中率 20%')
+  /* 029③：五个分项从一条点号串改成五个对齐的格子，列名上移到表头。
+     断言随之从「整条逐字」改成「逐格逐字 + 每格的列名」——比原来更严：
+     过去整条相等也可能把某一格的数值串到隔壁格，现在每格单独钉。 */
+  const cellsOf = (row) => findNodes(findNodes(row, 'tpq-usage-model-splits')[0], 'tpq-usage-model-cell')
+  check('T012 首条模型逐格逐字（占比分母 = 该模型 tokens）',
+    cellsOf(models[0]).map((cell) => collectText(cell).join('')),
+    ['40.0万 (61.5%)', '20.0万 (30.8%)', '5.0万 (7.7%)', '0', '11.1%'])
+  check('T012 第二条模型逐格逐字（50,000 / 350,000 = 14.3%，命中率 50,000 / 300,000 = 20%）',
+    cellsOf(models[1]).map((cell) => collectText(cell).join('')),
+    ['20.0万 (57.1%)', '10.0万 (28.6%)', '5.0万 (14.3%)', '0', '20%'])
+  check('T012 列名没丢：每格 data-label 与 aria-label 仍是整句（窄屏 ::before 与读屏都靠它）',
+    cellsOf(models[0]).map((cell) => [cell.props['data-label'], cell.props['aria-label']]),
+    [['输入', '输入 40.0万 (61.5%)'], ['输出', '输出 20.0万 (30.8%)'],
+      ['缓存命中', '缓存命中 5.0万 (7.7%)'], ['缓存写入', '缓存写入 0'],
+      ['缓存命中率', '命中率 11.1%']])
+  check('T012 表头七列与行同序（模型/总计/四个分项/命中率）',
+    findNodes(tree, 'tpq-usage-model-head').map((head) => collectText(head).join('|')),
+    ['模型|总计|输入|输出|缓存命中|缓存写入|缓存命中率'])
   ok('T012 模型行数值仍走 formatTokens（中文万量纲，不换单位）',
     collectText(models[0]).join(' ').includes('65.0万'), collectText(models[0]).join(' '))
   ok('T012 值为 0 的拆分不挂 (0%) 后缀',
@@ -4486,9 +4498,19 @@ function hoverPointer(bundle, tree, index, clientX = 40, clientY = 60) {
     text.includes('input 600K 60% of total') && text.includes('output 300K 30% of total')
       && text.includes('cache hit 100K 10% of total'), text.slice(0, 500))
   ok('T012 en：缓存命中率标签与数值', text.includes('cache hit rate 14.3%'), text.slice(0, 500))
-  ok('T012 en：模型行中文标签换成英文',
-    text.includes('input 400K (61.5%) · output 200K (30.8%) · cache hit 50K (7.7%) · cache write 0 · hit rate 11.1%'),
-    text.slice(0, 900))
+  /* 029③：同 zh —— 逐格逐字，外加表头与每格 aria-label 的英文列名。 */
+  {
+    const rows = findNodes(tree, 'tpq-usage-model')
+    const cells = findNodes(findNodes(rows[0], 'tpq-usage-model-splits')[0], 'tpq-usage-model-cell')
+    check('T012 en：模型行逐格逐字', cells.map((cell) => collectText(cell).join('')),
+      ['400K (61.5%)', '200K (30.8%)', '50K (7.7%)', '0', '11.1%'])
+    check('T012 en：列名与整句 aria-label 都是英文',
+      cells.map((cell) => cell.props['aria-label']),
+      ['input 400K (61.5%)', 'output 200K (30.8%)', 'cache hit 50K (7.7%)', 'cache write 0', 'hit rate 11.1%'])
+    check('T012 en：表头也是英文',
+      collectText(findNodes(tree, 'tpq-usage-model-head')[0]).join('|'),
+      'Model|Total|input|output|cache hit|cache write|cache hit rate')
+  }
   ok('T012 en：比例脚注也已删除（024）',
     !text.includes('cache hit rate = cache hit ÷ (input + cache hit + cache write)')
       && !text.includes('each ÷ total tokens in the range'), text.slice(-500))

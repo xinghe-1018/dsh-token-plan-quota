@@ -1354,7 +1354,7 @@ async function main() {
       if ((splitProbe.cells[5].value || '') !== wantCalls15) throw new Error('⑮ 总量卡调用次数是 ' + splitProbe.cells[5].value + '，期望 ' + wantCalls15 + '，不拍')
 
       // ② 模型列表：8 条、内滚动生效、键盘可达；首条的占比与命中率逐项对上 fixture。
-      const modelProbe = await page.evaluate("(() => { const box = document.querySelector('[data-usage-models-scroll=\"1\"]'); if (box === null) return null; const pick = function (n, sel) { const el = n.querySelector(sel); return el === null ? null : (el.textContent || '').trim() }; const rows = [...box.querySelectorAll('.tpq-usage-model')].map(function (r) { return { id: pick(r, '.tpq-usage-model-id'), tokens: pick(r, '.tpq-usage-model-tokens'), splits: pick(r, '.tpq-usage-model-splits') } }); const cs = getComputedStyle(box); return { count: rows.length, rows: rows, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight, overflowY: cs.overflowY, maxHeight: cs.maxHeight, tabIndex: box.getAttribute('tabindex'), role: box.getAttribute('role'), aria: box.getAttribute('aria-label'), text: (box.innerText || '') } })()")
+      const modelProbe = await page.evaluate("(() => { const box = document.querySelector('[data-usage-models-scroll=\"1\"]'); if (box === null) return null; const pick = function (n, sel) { const el = n.querySelector(sel); return el === null ? null : (el.textContent || '').trim() }; const rows = [...box.querySelectorAll('.tpq-usage-model')].map(function (r) { return { id: pick(r, '.tpq-usage-model-id'), tokens: pick(r, '.tpq-usage-model-tokens'), splits: pick(r, '.tpq-usage-model-splits'), cells: [...r.querySelectorAll('.tpq-usage-model-cell')].map(function (c) { return c.getAttribute('aria-label') }) } }); const cs = getComputedStyle(box); return { count: rows.length, rows: rows, head: pick(box, '.tpq-usage-model-head'), scrollHeight: box.scrollHeight, clientHeight: box.clientHeight, overflowY: cs.overflowY, maxHeight: cs.maxHeight, tabIndex: box.getAttribute('tabindex'), role: box.getAttribute('role'), aria: box.getAttribute('aria-label'), text: (box.innerText || '') } })()")
       if (modelProbe === null) throw new Error('⑮ 找不到模型列表容器（[data-usage-models-scroll="1"]），12 客户端未落盘，不拍')
       if (modelProbe.count !== USAGE_COMPOSITION_MODEL_COUNT) throw new Error('⑮ 模型列表有 ' + modelProbe.count + ' 条，fixture 是 ' + USAGE_COMPOSITION_MODEL_COUNT + ' 条，不拍')
       if (!(modelProbe.scrollHeight > modelProbe.clientHeight + 20)) throw new Error('⑮ 模型列表没有内滚动（scrollHeight ' + modelProbe.scrollHeight + ' / clientHeight ' + modelProbe.clientHeight + '），不拍')
@@ -1366,9 +1366,20 @@ async function main() {
       const firstRow = modelProbe.rows[0]
       if (firstRow.id !== USAGE_COMPOSITION_FIRST_MODEL_ID) throw new Error('⑮ 模型列表首条是 ' + firstRow.id + '，期望 ' + USAGE_COMPOSITION_FIRST_MODEL_ID + '，不拍')
       if (firstRow.tokens !== compactTokens(first15.totals.tokens, langKey)) throw new Error('⑮ 首条模型 tokens 是 ' + firstRow.tokens + '，期望 ' + compactTokens(first15.totals.tokens, langKey) + '，不拍')
-      const rowNeedles15 = [label15.input + ' ', label15.output + ' ', label15.cacheRead + ' ', label15.cacheWrite + ' ', '(' + percentText(USAGE_COMPOSITION_FIRST_MODEL_SHARES.input) + ')', '(' + percentText(USAGE_COMPOSITION_FIRST_MODEL_SHARES.output) + ')', '(' + percentText(USAGE_COMPOSITION_FIRST_MODEL_SHARES.cacheRead) + ')', (langKey === 'zh' ? '命中率 ' : 'hit rate ') + percentText(USAGE_COMPOSITION_FIRST_MODEL_HIT_RATE)]
+      /* 029③：列名上移到表头，格子里只留数值 —— 所以列名去表头找，占比去格子文本找，
+         「列名 + 数值」的整句改查每格的 aria-label（窄屏 ::before 与读屏都靠它，不许丢）。 */
+      const headNeedles15 = [label15.input, label15.output, label15.cacheRead, label15.cacheWrite]
+      for (const needle of headNeedles15) {
+        if ((modelProbe.head || '').indexOf(needle) < 0) throw new Error('⑮ 模型表头缺列名「' + needle + '」（实际：' + modelProbe.head + '），不拍')
+      }
+      const rowNeedles15 = ['(' + percentText(USAGE_COMPOSITION_FIRST_MODEL_SHARES.input) + ')', '(' + percentText(USAGE_COMPOSITION_FIRST_MODEL_SHARES.output) + ')', '(' + percentText(USAGE_COMPOSITION_FIRST_MODEL_SHARES.cacheRead) + ')', percentText(USAGE_COMPOSITION_FIRST_MODEL_HIT_RATE)]
       for (const needle of rowNeedles15) {
-        if (firstRow.splits.indexOf(needle) < 0) throw new Error('⑮ 首条模型的分项行缺「' + needle + '」（实际：' + firstRow.splits + '），不拍')
+        if (firstRow.splits.indexOf(needle) < 0) throw new Error('⑮ 首条模型的分项格缺「' + needle + '」（实际：' + firstRow.splits + '），不拍')
+      }
+      const ariaNeedles15 = [label15.input + ' ', label15.output + ' ', label15.cacheRead + ' ', label15.cacheWrite + ' ', (langKey === 'zh' ? '命中率 ' : 'hit rate ') + percentText(USAGE_COMPOSITION_FIRST_MODEL_HIT_RATE)]
+      const ariaJoined15 = (firstRow.cells || []).join(' | ')
+      for (const needle of ariaNeedles15) {
+        if (ariaJoined15.indexOf(needle) < 0) throw new Error('⑮ 首条模型的分项格 aria-label 缺「' + needle + '」（实际：' + ariaJoined15 + '），不拍')
       }
       if (firstRow.splits.indexOf('(0%)') >= 0) throw new Error('⑮ 首条模型的缓存写入为 0 却印了 (0%)（' + firstRow.splits + '），不拍')
       if (langKey === 'zh' && /\b(input|output|cacheRead|cacheWrite)\b/.test(modelProbe.text)) throw new Error('⑮ 中文界面模型行混了英文分项名（' + modelProbe.text + '），不拍')

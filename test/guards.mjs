@@ -2396,5 +2396,91 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
     `hint=${hintExits29} hintEn=${hintEnExits29}`)
 }
 
+/* ── 029③：用量屏精修（控制条分组 / 模型列对齐 / 图表纵轴 / 断点）─────────────────
+ * 上一轮只换了组件没动布局，这一轮改的是"眼睛能不能读"：
+ * 预设 chip 与天数输入框同容器同外观（读屏能分辨、眼睛不能）；按模型用量把 5 个指标
+ * 用点号串成一行 11px 小字（无法逐列比较）；柱状图只有基线没有量纲（除最高柱外读不出数）。
+ * 这里钉住结构而不是像素：像素交给 scripts/shots 的截图，结构交给这一节。 */
+{
+  const src3 = readFileSync(join(ROOT, 'lib', 'client.js'), 'utf8')
+
+  /* ⑴ 控制条：三组各自成容器，天数输入框带可见标签。 */
+  ok('029③ 预设组是带名字的 group（读屏能报"查询区间"）',
+    src3.includes('className: "tpq-usage-days", role: "group", "aria-label": copy.usagePresetLabel'))
+  const fieldRegion3 = /React\.createElement\("span", \{ className: "tpq-usage-days-field" \}[\s\S]{0,260}?daysInput\)/.exec(src3)?.[0] ?? ''
+  ok('029③ 天数输入框独立成字段，且可见 label 排在 input 之前',
+    fieldRegion3 !== '' && fieldRegion3.indexOf('tpq-usage-days-label') < fieldRegion3.indexOf('daysInput'))
+  ok('029③ 可见标签走 COPY（不硬编码中文）', fieldRegion3.includes('copy.usageDaysField'))
+  /* WCAG 2.5.3 Label in Name：可见标签必须是可访问名的子串，否则语音输入念"天数"点不动它。 */
+  const copyPairs3 = [...src3.matchAll(/usageDaysField: "([^"]*)"[\s\S]{0,4000}?usageDaysLabel: "([^"]*)"|usageDaysLabel: "([^"]*)"[\s\S]{0,4000}?usageDaysField: "([^"]*)"/g)]
+  const zhField3 = /usageDaysField: "([^"]*)"/.exec(src3)?.[1] ?? ''
+  const zhAria3 = /usageDaysLabel: "([^"]*)"/.exec(src3)?.[1] ?? ''
+  const enField3 = [...src3.matchAll(/usageDaysField: "([^"]*)"/g)][1]?.[1] ?? ''
+  const enAria3 = [...src3.matchAll(/usageDaysLabel: "([^"]*)"/g)][1]?.[1] ?? ''
+  ok('029③ 可见标签是 aria-label 的子串（中英各一，Label in Name）',
+    zhField3 !== '' && enField3 !== '' && zhAria3.includes(zhField3) && enAria3.includes(enField3),
+    zhField3 + '/' + zhAria3 + ' ' + enField3 + '/' + enAria3)
+  ok('029③ 输入框类名保留（test/client.mjs 与截图探针按它取节点）',
+    src3.includes('className: "tpq-usage-days-input"'))
+
+  /* ⑵ 按模型用量：表头与行**共用同一条**列模板——各写一份必然漂移。 */
+  const sharedGrid3 = /\.tpq-usage-model-head,\.tpq-usage-model\{display:grid;[^}]*grid-template-columns:[^}]*\}/.test(src3)
+  ok('029③ 表头与行共用一条 grid 列模板', sharedGrid3)
+  ok('029③ 检查器应报：表头与行各写一份列模板（应报用例在场）',
+    !/\.tpq-usage-model-head,\.tpq-usage-model\{display:grid;[^}]*grid-template-columns:[^}]*\}/
+      .test('.tpq-usage-model-head{display:grid;grid-template-columns:1fr 1fr}.tpq-usage-model{display:grid;grid-template-columns:2fr 1fr}'))
+  const headFn3 = /function usageModelHead\(copy\)[\s\S]*?\n    \}/.exec(src3)?.[0] ?? ''
+  ok('029③ 表头是纯装饰（容器是 role=group 不是 table，没有列语义）',
+    headFn3.includes('"aria-hidden": "true"'))
+  const headLabels3 = /const labels = \[([^\]]*)\]/.exec(headFn3)?.[1] ?? ''
+  ok('029③ 表头七列与行内各格同序（模型/总计/输入/输出/缓存命中/缓存写入/命中率）',
+    headLabels3.replace(/\s+/g, '') ===
+      'copy.usageColModel,copy.usageColTotal,copy.usageSplitInput,copy.usageSplitOutput,copy.usageSplitCacheRead,copy.usageSplitCacheWrite,copy.usageHitRateLabel',
+    headLabels3)
+  ok('029③ 每个指标格自带列名与整句 aria-label（窄屏堆叠时靠 data-label 印回列名）',
+    src3.includes('"data-label": label,') && src3.includes('"aria-label": label + " " + text,'))
+  ok('029③ 点号串写法已清（5 个指标不再串成一行）', !src3.includes('segments.join(" · ")'))
+  ok('029③ 命中率分母为 0 时印破折号而不是 0%（与总量卡同口径）',
+    src3.includes('hitRate === "" ? "—" : usagePercentText('))
+
+  /* ⑶ 图表：网格线 + 右侧纵轴刻度。 */
+  ok('029③ 刻度档位是一份常量（网格线与纵轴共用，不各写一份）',
+    src3.includes('const SCALE_FRACTIONS = [1, 0.75, 0.5, 0.25, 0];'))
+  const gridIdx3 = src3.indexOf('className: "tpq-usage-grid"')
+  const axisIdx3 = src3.indexOf('key: "axis"')
+  ok('029③ 网格线画在柱子之前（落在柱子下层，不盖住数据）',
+    gridIdx3 > 0 && axisIdx3 > gridIdx3)
+  ok('029③ 全零区间不画刻度也不画网格（没有峰值就没有量纲）',
+    /if \(peak > 0\) \{[\s\S]{0,300}tpq-usage-grid/.test(src3)
+      && src3.includes('const yAxis = peak > 0 ?'))
+  const yaxisFn3 = /const yAxis = peak > 0 \?[\s\S]*?\}\)\) : null;/.exec(src3)?.[0] ?? ''
+  ok('029③ 刻度纵向位置由 TOP_H / PLOT_H 算出（与柱子同一套常量，不写魔数）',
+    yaxisFn3.includes('top: TOP_H + (1 - fraction) * PLOT_H'))
+  ok('029③ 纵轴是装饰（每根柱的 aria-label 已含全部数字）', yaxisFn3.includes('"aria-hidden": "true"'))
+  const wrapReturns3 = src3.match(/className: "tpq-usage-chart-wrap" \}[^;]*/g) ?? []
+  ok('029③ 三个 return 分支都带上纵轴（无浮层 / 内联浮层 / portal）',
+    wrapReturns3.length === 3 && wrapReturns3.every(t => t.includes('yAxis')), String(wrapReturns3.length))
+  ok('029③ 纵轴刻度不叫 tpq-usage-value（那是"只有最高柱带数值标签"的钩子）',
+    !/tpq-usage-value[^"]*"[\s\S]{0,40}yaxis/.test(src3) && src3.includes('className: "tpq-usage-yaxis-tick"'))
+  ok('029③ 右侧留白与刻度列同宽（46px 两处一致）',
+    /\.tpq-usage-chart-wrap\{[^}]*padding-right:46px\}/.test(src3)
+      && /\.tpq-usage-yaxis\{[^}]*width:46px/.test(src3))
+
+  /* ⑷ 断点：521–900 的空档与窄屏堆叠。两条**必须排在 520 之后**——
+     T014 的 cssRegion 截到第一个 520 断点为止，写在前面会被当成"换算块写死像素宽"。 */
+  const at9003 = src3.indexOf('@media (max-width:900px)')
+  const at6403 = src3.indexOf('@media (max-width:640px)')
+  const at5203 = src3.indexOf('@media (max-width:520px)')
+  ok('029③ 900 / 640 两条断点在场', at9003 > 0 && at6403 > 0)
+  ok('029③ 新断点排在 520 之后（不撞 T014 的 cssRegion 截断）',
+    at9003 > at5203 && at6403 > at5203, at5203 + '/' + at9003 + '/' + at6403)
+  ok('029③ 900 断点让控制条整条下沉（不在三组中间折行）',
+    /@media \(max-width:900px\)\{[\s\S]{0,120}\.tpq-usage-actions\{width:100%;margin-left:0\}/.test(src3))
+  const block6403 = src3.slice(at6403, src3.indexOf('@media (prefers-reduced-motion', at6403))
+  ok('029③ 640 断点：表头收起、行改 flex、列名靠 ::before 印回来',
+    block6403.includes('.tpq-usage-model-head{display:none}')
+      && block6403.includes('.tpq-usage-model-cell::before{content:attr(data-label) " "}'))
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exitCode = failed === 0 ? 0 : 1

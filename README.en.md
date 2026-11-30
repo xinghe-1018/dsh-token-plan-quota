@@ -527,6 +527,7 @@ shows up as "the card stays empty", not as a failed start. This table is the aut
 | `id` | required | Source identifier, also the cache key and the `probe?source=` argument. Two entries sharing an `id` share a cache and stack into two cards (the log warns); rename the second one |
 | `kind` | recommended | `single` (one reading - the default when omitted) / `list` (a list of resources) / `window` (measured window for this instance, no network) |
 | `label` / `labelEn` | title | `label` is the card title and falls back to the entry's `id` when omitted. When the UI language is English the client **prefers `labelEn`** (panel card headers and meter rows) and only falls back to `label` - it never translates for you, so write `labelEn` on the entry if you want an English title |
+| `sourceNote` / `sourceNoteEn` | provenance note | The "where this number comes from" line in the card-header tooltip. Same rule as `label`: an English UI prefers `sourceNoteEn` and falls back to the Chinese one. The host also ships `hint` / `hintEn` (how to fix) and `emptyReason` / `emptyReasonEn` (why it is empty) in pairs; the client picks one per UI language and **never translates on its own** |
 | `url` | `single` / `list` | Endpoint. With `url` present the source is HTTP; without `url` and not a built-in name, it is treated as an Aliyun OpenAPI **RPC** call (needs `action` + `version`) |
 | `method` | HTTP | Defaults to `GET` |
 | `headers` | HTTP | Extra request headers, merged over `accept: application/json` |
@@ -548,7 +549,7 @@ shows up as "the card stays empty", not as a failed start. This table is the aut
 
 **Keys outside this table are reserved for built-in presets - do not copy them into a hand-written entry**:
 `builder`, `apiPrefix`, `consoleSite`, `gatewayAction`, `gatewayProduct`, `infoUrl`, `secTokenRef`,
-`dashboardURL`, `regionConfigKey`, `errorHints`, `keywords` all drive vendor-specific signing / CSRF / envelope
+`dashboardURL`, `regionConfigKey`, `errorHints` / `errorHintsEn`, `keywords` all drive vendor-specific signing / CSRF / envelope
 flows that only hold for the matching preset. In particular, **multi-row window cards** (the current billing-period
 row plus "5 hour" - monthly or 7-day, depending on which reading the upstream returns for this account) are produced
 **only by `token-plan-console`**; one hand-written entry yields one reading, so
@@ -650,9 +651,9 @@ see [`SECURITY.md`](https://github.com/xinghe-1018/dsh-token-plan-quota/blob/mai
 
 ```bash
 npm run check                       # all seven steps below
-node test/host.mjs                  # 1073 assertions, offline
-node test/client.mjs                # 1393 assertions, fake React/DOM/fetch
-node test/guards.mjs                # 657 assertions: behaviour matrices of the gates themselves
+node test/host.mjs                  # 1088 assertions, offline
+node test/client.mjs                # 1423 assertions, fake React/DOM/fetch
+node test/guards.mjs                # 669 assertions: behaviour matrices of the gates themselves
 node scripts/check-manifest.mjs     # manifest self-check (installability, outbound hosts, license, zero deps)
 node scripts/check-docs.mjs         # every verifiable claim in the READMEs must match the code
 node scripts/check-refs.mjs         # living docs must not cite "file:line" locations
@@ -660,7 +661,7 @@ node scripts/check-submission.mjs   # directory-submission entry self-check
 ```
 
 `check-docs` is not decoration: it takes the numbers written in these READMEs - "26 DEFAULTS keys, a 27-row
-config table, 8 sources, 8 declared outbound hosts, 1073/1393 tests plus 657 guards assertions" - and checks them against
+config table, 8 sources, 8 declared outbound hosts, 1088/1423 tests plus 669 guards assertions" - and checks them against
 the code and a real test run, so a drifting number turns CI red (verified with a deliberately broken copy that it does
 fail).
 

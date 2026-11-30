@@ -4364,6 +4364,65 @@ function recursiveKeys(value, out = []) {
     [false, false])
 }
 
+/* ── 029②：宿主中文不许漏进英文界面 ────────────────────────────────────────
+ * 三个字段（emptyReason / sourceNote / hint）过去只有中文：英文界面要么整句中文照印，
+ * 要么把 hint 整个丢掉（后者更糟——英文用户连"去哪儿修"都看不到）。
+ * 现在中英双发。这里钉住**键集/分支集逐一对齐**：少一条英文就等于那条错误在英文界面又瞎了。 */
+{
+  const { hintForEn, ERROR_HINTS, ERROR_HINTS_EN, CREDITS_UNAVAILABLE_HINTS, CREDITS_UNAVAILABLE_HINTS_EN, SOURCE_META, officialErrorHint, officialErrorHintEn } = __internals
+  const zhKeys = Object.keys(ERROR_HINTS).sort()
+  const enKeys = Object.keys(ERROR_HINTS_EN).sort()
+  check('029② ERROR_HINTS 中英键集逐一对齐', enKeys, zhKeys)
+  ok('029② ERROR_HINTS_EN 每条都是非空英文（不含 CJK）',
+    Object.values(ERROR_HINTS_EN).every(v => typeof v === 'string' && v !== '' && !/[\u3400-\u9fff]/u.test(v)))
+  const czh = Object.keys(CREDITS_UNAVAILABLE_HINTS).sort()
+  const cen = Object.keys(CREDITS_UNAVAILABLE_HINTS_EN).sort()
+  check('029② Credits 不可用提示中英键集对齐', cen, czh)
+  ok('029② Credits 英文提示不含 CJK',
+    Object.values(CREDITS_UNAVAILABLE_HINTS_EN).every(v => typeof v === 'string' && v !== '' && !/[\u3400-\u9fff]/u.test(v)))
+  const officialCodes = ['official-disabled', 'official-no-credentials', 'official-login-expired', 'official-download-url',
+    'official-timeout', 'official-upstream', 'official-bad-response', 'unknown-code-xyz']
+  ok('029② officialErrorHint 每个分支都有英文对译（含 default）',
+    officialCodes.every(code => {
+      const en = officialErrorHintEn(code)
+      return typeof en === 'string' && en !== '' && !/[\u3400-\u9fff]/u.test(en) && en !== officialErrorHint(code)
+    }))
+  ok('029② hintForEn 与 hintFor 同优先级：本源自带 > 全局表 > 去标点重试',
+    hintForEn('401', { 401: 'own region hint' }) === 'own region hint'
+      && hintForEn('NoCredentials') === ERROR_HINTS_EN.NoCredentials
+      && hintForEn('BailianGateway.Login.NotLogined') === ERROR_HINTS_EN['BailianGateway.Login.NotLogined']
+      && hintForEn('') === undefined && hintForEn(undefined) === undefined)
+  ok('029② 拿不到英文时返回 undefined（绝不自己编一句）', hintForEn('NoSuchCodeAnywhere') === undefined)
+  ok('029② SOURCE_META 每条都带 sourceNoteEn 且不含 CJK',
+    Object.values(SOURCE_META).every(meta => typeof meta.sourceNoteEn === 'string' && meta.sourceNoteEn !== '' && !/[\u3400-\u9fff]/u.test(meta.sourceNoteEn)))
+  ok('029② 两家自带 errorHints 的英文表键集对齐',
+    ['moonshot-balance', 'openrouter-credits'].every(id => {
+      const p = __internals.PRESETS[id]
+      return Object.keys(p.errorHints).sort().join(',') === Object.keys(p.errorHintsEn).sort().join(',')
+    }))
+  // publicCard 必须透传三个新字段，否则前端永远拿不到
+  const passed = publicCard({ id: 'x', emptyReason: '中文原因', emptyReasonEn: 'english reason', sourceNote: '中文来源', sourceNoteEn: 'english source', hint: '中文提示', hintEn: 'english hint' })
+  check('029② publicCard 透传三个 En 字段',
+    [passed.emptyReasonEn, passed.sourceNoteEn, passed.hintEn], ['english reason', 'english source', 'english hint'])
+  ok('029② 中文字段原样不变（老前端兼容）',
+    passed.emptyReason === '中文原因' && passed.sourceNote === '中文来源' && passed.hint === '中文提示')
+  // 各 emptyReason 产出点都成对
+  const dsEmpty = buildDeepseekCard(PRESETS['deepseek-balance'], { balance_infos: [] })
+  ok('029② DeepSeek 空 balance_infos：中英空态成对',
+    typeof dsEmpty.emptyReason === 'string' && typeof dsEmpty.emptyReasonEn === 'string' && dsEmpty.emptyReasonEn !== '')
+  const singleEmpty = buildSingleCard({ id: 'x', fields: { totalCredits: ['a'] } }, {})
+  ok('029② single 卡缺字段：中英空态成对且英文带同一批字段名',
+    typeof singleEmpty.emptyReasonEn === 'string' && singleEmpty.emptyReasonEn.includes('totalCredits'))
+  const listEmpty = buildListCard(PRESETS['fr-instances'], {})
+  ok('029② list 卡 0 条实例：中英空态成对',
+    typeof listEmpty.emptyReason === 'string' && typeof listEmpty.emptyReasonEn === 'string' && listEmpty.emptyReasonEn !== '')
+  const listFiltered = buildListCard({ ...PRESETS['fr-instances'], keywords: ['zzz-不匹配-zzz'] },
+    { Data: { InstanceDTOlist: [{ InstanceID: 'i-1', ProductName: 'foo' }] } })
+  ok('029② list 卡"全被关键词过滤"分支也有英文（顺序语句取代嵌套三元后逐分支覆盖）',
+    typeof listFiltered.emptyReasonEn === 'string' && /filtered out by keywords/.test(listFiltered.emptyReasonEn),
+    String(listFiltered.emptyReasonEn))
+}
+
 // 收尾，不留垃圾；Windows 上账本落盘可能还在收尾，给它几次重试。
 setDshHome(ORIG_DSH_HOME)
 rmSync(TEST_HOME, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })

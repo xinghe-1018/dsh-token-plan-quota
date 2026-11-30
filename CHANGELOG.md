@@ -10,6 +10,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **英文界面看不到「去哪儿修」：宿主三个字段中文-only（029②）**：`sourceNote`（来源说明）、
+  `hint`（修复提示）、`emptyReason`（空态说明）过去只发中文。客户端两条路都不对：卡片浮层照印中文，
+  用量整页屏则用 `uiEnglish !== true` 把 hint 整条**丢掉**——英文用户连修复方向都看不到。
+  本轮宿主中英双发：`SOURCE_META` 八条各补 `sourceNoteEn`；新增 `ERROR_HINTS_EN`（27 键）与
+  `CREDITS_UNAVAILABLE_HINTS_EN`（7 键），与中文表逐键对齐；新增 `hintForEn()` 与
+  `officialErrorHintEn()`（后者在 `lib/official-usage.js`，八个错误码分支一一对应）；
+  `finalizeCard` / `querySource` / `buildUsageSnapshot` / `composeCreditsToken` 的全部提示出口补 En；
+  `publicCard` 白名单放行 `sourceNoteEn` / `hintEn` / `emptyReasonEn`。客户端新增两个取值助手，
+  口径**刻意不同**：卡片浮层 `fieldOf()` 沿用 `labelOf` 的回落（缺英文退回中文，老宿主兼容）；
+  用量整页屏 `hintOf()` 只取当前语言那一份、**不跨语言回落**，保住「英文界面整屏无中文」这条更强的既有保证。
+  状态归一器 `officialPayloadState` / `creditsPayloadState` 三个 hint 出口同步透传 `hintEn`（否则渲染层拿不到）。
+  顺带把两处嵌套三元（`fr-instances` 的三分支空态、`buildSingleCard` 的字段有无）改成顺序语句，守住仓库自定的禁嵌套三元规范。
+  截图夹具同步：零调用实测卡补 `emptyReasonEn` 后，英文三连图不再缺第三张（那条 i18n 缺口就此关闭）。
+  测试：宿主 1073 → 1088、客户端 1393 → 1423、guards 657 → 669。零新路由 / 配置键 / 出站主机 / 依赖。
+  方案见 `specs/029-frontend-audit-fixes/`。
+
 - **等宽数字从未生效：`font-variant-numeric` 逗号写法（029①）**：`lib/client.js` 里 26 处
   `font-variant-numeric` 有 18 处写成 `lining-nums,tabular-nums`。该属性只接受**空格分隔**，逗号让整条声明
   作废——headless Edge 实测 `getComputedStyle` 得 `normal`。后果不是少个装饰：用文件自带字体栈、13px 量同长度

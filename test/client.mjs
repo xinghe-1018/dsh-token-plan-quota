@@ -5033,6 +5033,133 @@ async function mountCreditsScreen(options = {}) {
   ok('T014 en unavailable 整段无中文', !/[\u3400-\u9fff]/u.test(creditsTextOf(tree)), creditsTextOf(tree))
 }
 
+/* ============================================================ 029②：宿主三字段双语真的上屏
+ * 过去 card.hint / emptyReason / sourceNote 中文-only：英文界面要么照印中文，
+ * 要么整条丢掉（"去哪儿修"那行没了）。这里钉住三条管线 × 两种语言 × 缺英文时的行为。 */
+{
+  const zhHint = '去控制台开启用量统计'
+  const enHint = 'Enable usage statistics in the console'
+  const officialError = { error: 'official-unavailable', code: 'official-disabled', hint: zhHint, hintEn: enHint }
+  const en = await mountUsage({ lang: 'en-US', fetchImpl: officialFetchOf(officialError) })
+  resetHooks()
+  const enText = collectText(await settle(en.renderUsage, 8)).join(' ')
+  ok('029② 官方错误态：英文界面取 hintEn（不再整条丢掉）', enText.includes(enHint), enText.slice(0, 300))
+  ok('029② 官方错误态：英文界面不混排中文 hint', !enText.includes(zhHint) && !/[\u3400-\u9fff]/u.test(enText), enText.slice(0, 300))
+  const zh = await mountUsage({ fetchImpl: officialFetchOf(officialError) })
+  resetHooks()
+  const zhText = collectText(await settle(zh.renderUsage, 8)).join(' ')
+  ok('029② 官方错误态：中文界面仍取中文（英文字段不抢位）', zhText.includes(zhHint) && !zhText.includes(enHint), zhText.slice(0, 300))
+  const bare = await mountUsage({ lang: 'en-US', fetchImpl: officialFetchOf({ ...officialError, hintEn: undefined }) })
+  resetHooks()
+  const bareText = collectText(await settle(bare.renderUsage, 8)).join(' ')
+  ok('029② 官方错误态：老宿主只发中文时英文界面宁可少一行，也不跨语言回落',
+    !bareText.includes(zhHint) && !/[\u3400-\u9fff]/u.test(bareText), bareText.slice(0, 300))
+}
+{
+  const zhHint = '打开 Token Plan 控制台复制额度'
+  const enHint = 'Open the Token Plan console and copy your Credits'
+  const body = { available: false, reason: 'no-console-card', code: 'credits-no-console-card', hint: zhHint, hintEn: enHint }
+  const en = await mountCreditsScreen({ lang: 'en-US', credits: { body } })
+  const enText = collectText(nodesWithProp(creditsSectionOf(en.tree), 'data-usage-credits-unavailable')[0]).join('')
+  check('029② Credits unavailable：英文界面 = 英文主文案 + · + hintEn',
+    enText, 'Conversion unavailable this cycle · ' + enHint)
+  const zh = await mountCreditsScreen({ credits: { body } })
+  check('029② Credits unavailable：中文界面仍 = 中文主文案 + · + hint',
+    collectText(nodesWithProp(creditsSectionOf(zh.tree), 'data-usage-credits-unavailable')[0]).join(''),
+    '本账期换算暂不可用 · ' + zhHint)
+  const bare = await mountCreditsScreen({ lang: 'en-US', credits: { body: { ...body, hintEn: undefined } } })
+  ok('029② Credits unavailable：缺英文时整段仍无中文（不回落）',
+    !/[\u3400-\u9fff]/u.test(creditsTextOf(bare.tree)), creditsTextOf(bare.tree))
+}
+{
+  const zhHint = '换个天数或先在会话里调一次模型'
+  const enHint = 'Try another range, or make one model call in a session first'
+  const empty = (snap) => ({ ...snap, buckets: [], models: [], emptyReason: 'no-usage', hint: zhHint, hintEn: enHint })
+  const en = await mountUsage({ lang: 'en-US', fetchImpl: usageFetch(empty) })
+  resetHooks()
+  const enText = collectText(await settle(en.renderUsage, 5)).join(' ')
+  ok('029② 用量空态：英文界面取 hintEn', enText.includes(enHint) && !/[\u3400-\u9fff]/u.test(enText), enText.slice(0, 300))
+  const zh = await mountUsage({ fetchImpl: usageFetch(empty) })
+  resetHooks()
+  const zhText = collectText(await settle(zh.renderUsage, 5)).join(' ')
+  ok('029② 用量空态：中文界面仍取中文 hint', zhText.includes(zhHint) && !zhText.includes(enHint), zhText.slice(0, 300))
+  const bare = await mountUsage({ lang: 'en-US', fetchImpl: usageFetch((snap) => ({ ...empty(snap), hintEn: undefined })) })
+  resetHooks()
+  const bareText = collectText(await settle(bare.renderUsage, 5)).join(' ')
+  ok('029② 用量空态：缺英文时回落本地 COPY 而不是中文宿主 hint',
+    !bareText.includes(zhHint) && !/[\u3400-\u9fff]/u.test(bareText), bareText.slice(0, 300))
+}
+{
+  /* 两个取值助手的口径差异是**刻意的**，写成静态断言免得后人"顺手统一"：
+     整页屏不跨语言回落（保住"英文整屏无中文"），卡片浮层沿用 labelOf 的回落。 */
+  const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+  const hintOfBody = /function hintOf\(item\) \{([\s\S]*?)\n    \}/.exec(source)?.[1] ?? ''
+  const fieldOfBody = /function fieldOf\(item, key\) \{([\s\S]*?)\n    \}/.exec(source)?.[1] ?? ''
+  ok('029② hintOf 只按界面语言取一个键（无中文回落分支）',
+    /uiEnglish \? "hintEn" : "hint"/.test(hintOfBody) && !/hintEn[\s\S]*\|\|[\s\S]*\.hint\b/.test(hintOfBody), hintOfBody)
+  ok('029② fieldOf 拼 En 后缀并回落中文（与 labelOf 同口径）',
+    /key \+ "En"/.test(fieldOfBody) && /uiEnglish/.test(fieldOfBody), fieldOfBody)
+}
+{
+  /* 卡片浮层的三个字段：sourceNote 拼进 headerTitle、hint 进 .tpq-hint、emptyReason 进 .tpq-note。
+     浮层沿用 labelOf 的回落口径（缺英文时回落中文），与整页屏刻意不同。 */
+  const bilingualCard = {
+    id: 'deepseek-balance',
+    label: 'DeepSeek 余额',
+    labelEn: 'DeepSeek balance',
+    metric: 'money',
+    unit: 'CNY',
+    remaining: 45.29,
+    items: [],
+    veracity: 'verified',
+    sourceNote: 'DeepSeek 官方 API（Bearer Key）· /user/balance',
+    sourceNoteEn: 'DeepSeek official API (Bearer key) · /user/balance',
+    error: 'deepseek-balance: NoCredentials',
+    errorCode: 'NoCredentials',
+    hint: '去 ~/.dsh/.credentials.yaml 配 DEEPSEEK_API_KEY',
+    hintEn: 'Set DEEPSEEK_API_KEY in ~/.dsh/.credentials.yaml',
+    emptyReason: '这个源还没有可显示的额度',
+    emptyReasonEn: 'This source has no balance to show yet',
+  }
+  const cardFetch = (card) => async (url, init) => {
+    fetchCalls.push({ url, method: init?.method ?? 'GET' })
+    if (String(url).startsWith('/token-plan-quota/usage')) return { ok: true, status: 200, json: async () => makeUsageSnapshot(7) }
+    return { ok: true, status: 200, json: async () => ({ ...SNAPSHOT, cards: [card] }) }
+  }
+  const openPanel = async (card, lang) => {
+    const bundle = await loadBundle('ok', lang, cardFetch(card))
+    // pickLocale() 读的是 document.documentElement.lang，而 loadBundle 会换一份新 dom：
+    // 必须在装载之后、apply 之前翻，写在前面会被新 dom 覆盖掉。
+    bundle.dom.document.documentElement.lang = lang
+    const dirStore = makeStore({ current: { provider: 'deepseek', model: 'deepseek-chat' }, routable: true, groups: [], failures: [], status: 'ready', error: null })
+    bundle.api.apply(makeCtx(bundle.registered, new Set(['conversation.input.left']), [], {
+      sessions: { list: makeStore({ current: 's1' }) },
+      modelDirectories: { directoryFor: () => ({ store: dirStore, load: async () => {} }) },
+    }))
+    resetHooks()
+    const render = () => { beginRender(); return bundle.registered[0].component() }
+    findChip(await settle(render, 1)).props.onClick()
+    return JSON.stringify(await settle(render, 3))
+  }
+  const enPanel = await openPanel(bilingualCard, 'en-US')
+  ok('029② 浮层英文：sourceNoteEn 上屏、中文来源说明不上屏',
+    enPanel.includes('DeepSeek official API (Bearer key)') && !enPanel.includes('DeepSeek 官方 API（Bearer Key）'), enPanel.slice(0, 400))
+  ok('029② 浮层英文：hintEn 上屏', enPanel.includes('Set DEEPSEEK_API_KEY in'), enPanel.slice(0, 400))
+  const zhPanel = await openPanel(bilingualCard, 'zh-CN')
+  ok('029② 浮层中文：三字段仍取中文', zhPanel.includes('DeepSeek 官方 API（Bearer Key）')
+    && zhPanel.includes('去 ~/.dsh/.credentials.yaml 配 DEEPSEEK_API_KEY')
+    && !zhPanel.includes('Set DEEPSEEK_API_KEY in'), zhPanel.slice(0, 400))
+  const bare = { ...bilingualCard, sourceNoteEn: undefined, hintEn: undefined, emptyReasonEn: undefined }
+  const barePanel = await openPanel(bare, 'en-US')
+  ok('029② 浮层英文缺 En 时回落中文（与 labelOf 同口径，不是整条丢掉）',
+    barePanel.includes('DeepSeek 官方 API（Bearer Key）') && barePanel.includes('去 ~/.dsh/.credentials.yaml 配'), barePanel.slice(0, 400))
+  const emptyCard = { ...bilingualCard, error: null, errorCode: undefined, hint: undefined, hintEn: undefined, remaining: undefined }
+  const emptyEn = await openPanel(emptyCard, 'en-US')
+  ok('029② 浮层英文：emptyReasonEn 上屏（空态说明不再中文-only）',
+    emptyEn.includes('This source has no balance to show yet'), emptyEn.slice(0, 400))
+  globalThis.document.documentElement.lang = 'zh-CN'
+}
+
 /* ⑧ §4：错误态（HTTP 失败 / 坏形状）与重试 —— 重试带 ?fresh=1。 */
 {
   const { tree } = await mountCreditsScreen({ credits: { httpError: true } })

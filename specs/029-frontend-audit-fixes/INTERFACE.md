@@ -12,9 +12,20 @@
     sourceNoteEn  : string | undefined   // sourceNote 的英文对译
     hintEn        : string | undefined   // hint 的英文对译
 
-- 三个字段进 `publicCard()` 白名单；缺省时客户端回落中文字段（老宿主兼容）。
-- 客户端取值口径与既有 `labelOf(item)` 一致：`uiEnglish === true` 且 `*En` 为非空字符串时取 En。
-- hint 的渲染条件从「`uiEnglish !== true`」改为「有对应语言的文案就显示」。
+- 三个字段进 `publicCard()` 白名单。宿主侧成对发出：`SOURCE_META` 的 `sourceNoteEn`、
+  `ERROR_HINTS_EN` / `CREDITS_UNAVAILABLE_HINTS_EN` 两张表、`hintForEn()`、
+  `officialErrorHintEn()`（在 `lib/official-usage.js`）。
+- **客户端两个助手，口径刻意不同**（实现时定的，比原计划更严）：
+
+      fieldOf(item, key)  // 卡片浮层：uiEnglish 且 item[key+"En"] 非空 → 取 En，否则回落中文
+      hintOf(item)        // 用量整页屏：只取 uiEnglish ? "hintEn" : "hint"，不跨语言回落
+
+  理由：整页屏有一条更强的既有保证——英文界面整屏不出现中文字符（客户端测试的 T006 / T014 钉着）。
+  给它加中文回落会把那条保证推翻；卡片浮层没有这条保证，沿用 `labelOf` 的回落更友好。
+  宿主现在中英双发，所以"少一行"只在老宿主上发生。
+- hint 的渲染条件从「`uiEnglish !== true`」改为「取当前语言那一份，非空就显示」。
+- 状态归一器 `officialPayloadState` / `creditsPayloadState` 的三个带 hint 的出口同步透传 `hintEn`，
+  否则渲染层永远拿不到（这是实现时补的一环，原计划漏了）。
 
 ## ③ 渲染契约变更
 

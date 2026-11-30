@@ -2332,5 +2332,69 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
       && /\.tpq-big\{[^}]*font-variant-numeric:lining-nums tabular-nums/.test(src29))
 }
 
+/* ── 029②：宿主三字段双语（sourceNote / hint / emptyReason）─────────────────────
+ * 过去这三个字段中文-only：英文界面要么整句中文照印，要么把 hint 整条丢掉
+ * （`uiEnglish !== true` 才渲染 —— 英文用户连"去哪儿修"都看不到）。
+ * 这里钉住三件事：宿主每张卡都成对发、白名单放行、客户端不再按语言丢弃。 */
+{
+  const host29 = readFileSync(join(ROOT, 'lib', 'index.js'), 'utf8')
+  const client29 = readFileSync(join(ROOT, 'lib', 'client.js'), 'utf8')
+  const official29 = readFileSync(join(ROOT, 'lib', 'official-usage.js'), 'utf8')
+
+  /* 白名单：三个 En 键必须在 publicCard() 里，否则宿主发了也被剥掉。 */
+  const whitelist29 = /function publicCard\([\s\S]*?\n\}/.exec(host29)?.[0] ?? ''
+  for (const key of ['sourceNoteEn', 'hintEn', 'emptyReasonEn']) {
+    ok(`029② publicCard 白名单放行 ${key}`, whitelist29.includes(`'${key}'`))
+  }
+
+  /* 成对赋值：每一处 card.emptyReason = 后面必须紧跟一条 card.emptyReasonEn =。
+     这条比"英文表键集对齐"更严——它抓的是"新增了一个中文空态却忘了配英文"。 */
+  const lines29 = host29.split('\n')
+  const unpaired29 = []
+  for (let i = 0; i < lines29.length; i += 1) {
+    const m = /^\s*card\.(emptyReason|sourceNote|hint)\s*=/.exec(lines29[i])
+    if (m === null) continue
+    const want = `card.${m[1]}En`
+    const window29 = lines29.slice(i, i + 6).join('\n')
+    if (!window29.includes(want)) unpaired29.push(`${m[1]}`)
+  }
+  ok('029② 宿主每处 card.emptyReason/sourceNote/hint 赋值都配了 En 兄弟',
+    unpaired29.length === 0, unpaired29.join(','))
+  ok('029② 成对检查器应报：只写中文空态（应报用例在场）', (() => {
+    const sample = ['  card.emptyReason = \'x\'', '  return card'].join('\n')
+    return !sample.includes('card.emptyReasonEn')
+  })())
+
+  /* 全局提示表：中英两张表键集必须逐键对齐（少一个键＝那个错误码在英文界面没提示）。 */
+  const keysOf29 = (name) => {
+    const body = new RegExp(`const ${name} = \\{([\\s\\S]*?)\\n\\}`).exec(host29)?.[1] ?? ''
+    return [...body.matchAll(/^\s{2}'?([A-Za-z0-9_-]+)'?\s*:/gm)].map(x => x[1]).sort()
+  }
+  for (const [zh, en] of [['ERROR_HINTS', 'ERROR_HINTS_EN'], ['CREDITS_UNAVAILABLE_HINTS', 'CREDITS_UNAVAILABLE_HINTS_EN']]) {
+    const a = keysOf29(zh); const b = keysOf29(en)
+    ok(`029② ${zh} 与 ${en} 键集逐键对齐`, a.length > 0 && a.join('|') === b.join('|'),
+      `zh=${a.length} en=${b.length}`)
+  }
+  ok('029② official-usage 导出 officialErrorHintEn（官方错误码也有英文提示）',
+    /export function officialErrorHintEn\(/.test(official29))
+
+  /* 客户端：三个渲染点必须走 fieldOf，不许再直接印 card.xxx。 */
+  ok('029② 卡片浮层三个渲染点都走 fieldOf',
+    client29.includes('fieldOf(card, "sourceNote")')
+      && client29.includes('fieldOf(card, "hint")')
+      && client29.includes('fieldOf(card, "emptyReason")'))
+  ok('029② 不再有"英文界面就丢掉 hint"的语言闸（uiEnglish !== true 才渲染）',
+    !/uiEnglish !== true[\s\S]{0,120}hint/.test(client29))
+  /* 整页屏的三处 hint 走 hintOf（不跨语言回落，保住"英文整屏无中文"）。 */
+  const hintOfCalls29 = (client29.match(/hintOf\(/g) ?? []).length
+  ok('029② 整页屏三处取宿主 hint 都走 hintOf（定义 1 + 调用 3）', hintOfCalls29 === 4, String(hintOfCalls29))
+  /* 状态归一器不许把 hintEn 吃掉：三个带 hint 的出口都要透传。 */
+  const stateRegion29 = client29.slice(client29.indexOf('function officialPayloadState'), client29.indexOf('function usageEmptyCopy'))
+  const hintExits29 = (stateRegion29.match(/hint: typeof payload\.hint === "string"/g) ?? []).length
+  const hintEnExits29 = (stateRegion29.match(/hintEn: typeof payload\.hintEn === "string"/g) ?? []).length
+  ok('029② 状态归一器每个 hint 出口都透传 hintEn', hintExits29 === 3 && hintEnExits29 === 3,
+    `hint=${hintExits29} hintEn=${hintEnExits29}`)
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exitCode = failed === 0 ? 0 : 1

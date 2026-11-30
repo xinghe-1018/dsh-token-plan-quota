@@ -201,7 +201,7 @@ function measuredCard(lang, now, provider, calls, tokens) {
  * 显示「无官方额度数据」（`client.js:187`），面板只显示那句解释而不是「0 tok」。
  * 写成 tokens:0 会拍出一个宿主永远不会发出的样子。
  */
-function noHistoryCard(lang, provider) {
+function noHistoryCard(provider) {
   return finalizeCard({
     id: `window:${provider}`,
     // 与宿主同形：`window:<provider>` 的标签就是供应商名，「实测」由 pill 标
@@ -215,10 +215,12 @@ function noHistoryCard(lang, provider) {
     veracity: 'local',
     detected: { by: 'fallback-window', fallback: true },
     bindProviders: [provider],
-    sourceNote: lang === 'en'
-      ? 'Local ledger: this DSH instance only, no official denominator'
-      : '本实例实测账目：只覆盖经过本实例的调用，没有官方分母',
+    // 029② 起宿主中英双发：这里也两份都带，客户端按界面语言挑一次。
+    sourceNote: '本实例实测账目：只覆盖经过本实例的调用，没有官方分母',
+    sourceNoteEn: 'Local ledger: this DSH instance only, no official denominator',
     emptyReason: '本实例还没有该供应商的调用记录（实测窗口从经过本实例的第一次调用起算）',
+    emptyReasonEn: 'This instance has no calls to that provider yet '
+      + '(the measured window starts at the first call that goes through this instance)',
   }, false)
 }
 
@@ -269,10 +271,10 @@ export function makeSnapshot(options = {}) {
   if (triptych) {
     cards.length = 0
     cards.push(deepseekMoneyCard(lang, now), consoleCard(lang, now))
-    // 第三张（零调用实测卡）只进中文套：`emptyReason` 是 `lib/index.js:376` 写死的中文，
-    // 宿主在英文界面下同样只会吐这一句。给英文套编一句英文文案，等于拍一张
-    // 宿主永远发不出的图 —— 宁可少一张。i18n 缺口记在 ROADMAP。
-    if (lang === 'zh') cards.push(noHistoryCard(lang, 'minimax-cn'))
+    // 第三张（零调用实测卡）过去只进中文套：那时 `emptyReason` 是宿主写死的中文，
+    // 给英文套编一句英文等于拍一张宿主发不出的图。029② 把 `emptyReasonEn` 补齐后
+    // 这个缺口没了 —— 英文套同样三张，且那句英文就是宿主真会发的那一句。
+    cards.push(noHistoryCard('minimax-cn'))
   }
 
   return {

@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **控制台会话失效被误报成 `MissingSecToken`，把人一直引向手抄 `secToken`（2026-12-04 实机）**：票据
+  `login_qianwenai_ticket` 在场时，`tool/user/info.json` 会直接回 `code=ConsoleNeedLogin`（控制台前端见到这个码就
+  throw `You need to log in.`），此时 `secToken` 压根不会签发、网关也回 `BailianGateway.Login.NotLogined`；
+  旧版把这一支并进 `no-token` → `MissingSecToken`，而那条提示教用户手抄 `BAILIAN_CONSOLE_SECTOKEN`，
+  对死会话永远无效（症状是「重抄十遍 Cookie 与 secToken 都不动」）。现在 `ConsoleNeedLogin` 先于 `no-token` 判定，
+  单独报 **`ConsoleSessionExpired`**：正文点名上游的码，并明说「没拿到 sec_token 只是结果、手抄救不回来」，
+  提示改成重新登录订阅页 → F5 → 重抄整行 Cookie（`sec_token` 仍自动取）；官方用量侧同步把新码归进
+  `official-login-expired`。回归测试用本地 mock 覆盖四支（`ConsoleNeedLogin` / `no-token` / `http-503` / 缺票据），
+  并断言 canary 值与 `requestId` 都不进文案。
+
 ## [0.6.2] - 2026-11-30
 
 ### Fixed

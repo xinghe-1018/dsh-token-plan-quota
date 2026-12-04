@@ -692,6 +692,13 @@ try {
     const u = new URL(req.url, 'http://x')
     if (u.pathname === '/tool/user/info.json') {
       if (infoMode === 'busy') { res.writeHead(503); res.end('busy'); return }
+      if (infoMode === 'need-login') {
+        // 控制台自己的码：会话失效时 user/info.json 回 ConsoleNeedLogin（其前端 bundle 见到它
+        // 就 throw "You need to log in."）。这条响应里本来就不会有 secToken。
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ code: 'ConsoleNeedLogin', message: '请登录', requestId: 'REQ_CANARY', successResponse: false }))
+        return
+      }
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify(infoMode === 'token'
         ? { code: '200', successResponse: true, data: { secToken: 'SECTOKEN_CANARY' } }
@@ -732,16 +739,27 @@ try {
   ok('MissingSecToken 报出 info.json 的键名骨架',
     String(noToken.card.error).includes('data{errorCode}') && String(noToken.card.error).includes('code:string'), noToken.card.error)
   ok('MissingSecToken 不再把责任推给 Cookie', !String(noToken.card.error).includes('另一台主机'), noToken.card.error)
+  // 2026-12-04 实机：票据在场，info.json 直接回 ConsoleNeedLogin。此时 sec_token 压根不会签发，
+  // 报 MissingSecToken 会把人引向"手抄 secToken"——那条路对死会话永远无效，所以必须单独成码。
+  const needLogin = await serve('need-login', withTicket)
+  check('info.json 回 ConsoleNeedLogin → ConsoleSessionExpired（不是 MissingSecToken）', needLogin.card.errorCode, 'ConsoleSessionExpired')
+  ok('这一支点出上游那个码并给出重新登录的下一步',
+    String(needLogin.card.error).includes('ConsoleNeedLogin') && String(needLogin.card.error).includes('重新登录'), needLogin.card.error)
+  ok('这一支说清「没拿到 sec_token 只是结果，不是原因」', String(needLogin.card.error).includes('只是结果'), needLogin.card.error)
+  ok('这一支明说手抄 secToken 救不回来（不再把人引向死路）',
+    String(needLogin.card.error).includes('手抄 secToken 也救不回来'), needLogin.card.error)
+  ok('这一支不要求手抄 BAILIAN_CONSOLE_SECTOKEN', !String(needLogin.card.error).includes('BAILIAN_CONSOLE_SECTOKEN'), needLogin.card.error)
   const busy = await serve('busy', withTicket)
   ok('info.json 非 2xx 时把状态码写进原因（重试即可，不是重抄 Cookie）', String(busy.card.error).includes('http-503'), busy.card.error)
   const noTicket = await serve('no-token', 'cna=AAA; isg=BBB')
   check('缺票据仍按 NotLogined 报（不把 Cookie 的问题伪装成 token 的问题）', noTicket.card.errorCode, 'BailianGateway.Login.NotLogined')
   ok('缺票据那半句照旧说出来', String(noTicket.card.error).includes('没有看到登录票据 login_qianwenai_ticket'), noTicket.card.error)
-  for (const one of [expired, noToken, busy, noTicket]) {
+  for (const one of [expired, noToken, busy, noTicket, needLogin]) {
     ok('凭据值一律不进文案',
       !String(one.card.error).includes('TICKET_CANARY') && !String(one.card.error).includes('SECTOKEN_CANARY')
       && !String(one.card.error).includes('AAA')
-      && !String(one.card.error).includes('INFO_CODE_CANARY') && !String(one.card.error).includes('INFO_TENANT_CANARY'), one.card.error)
+      && !String(one.card.error).includes('INFO_CODE_CANARY') && !String(one.card.error).includes('INFO_TENANT_CANARY')
+      && !String(one.card.error).includes('REQ_CANARY'), one.card.error)
   }
   const secHint = String(hintFor('MissingSecToken'))
   ok('MissingSecToken 的提示给出可操作兜底（info.json 与 SECTOKEN 引用名）',
@@ -750,6 +768,11 @@ try {
   const cookieHint = String(hintFor('BailianGateway.Login.NotLogined'))
   ok('NotLogined 提示并列三种成因而非只怪抄错主机',
     cookieHint.includes('MissingSecToken') && cookieHint.includes('会话已过期'), cookieHint)
+  // 新码的提示必须指向"重新登录 + 重抄 Cookie"，不能又滑回"手抄 secToken"。
+  const expiredHint = String(hintFor('ConsoleSessionExpired'))
+  ok('ConsoleSessionExpired 的提示要求重新登录并重抄 Cookie',
+    expiredHint.includes('重新登录') && expiredHint.includes('BAILIAN_CONSOLE_COOKIE'), expiredHint)
+  ok('ConsoleSessionExpired 的提示不再让用户手抄 secToken', !expiredHint.includes('BAILIAN_CONSOLE_SECTOKEN'), expiredHint)
 }
 
 /* ============================================ 5c. Moonshot（多区 + 静态币种 + 源级 hint）——新增一家的模板 */

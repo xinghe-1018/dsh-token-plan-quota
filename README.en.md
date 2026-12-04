@@ -490,7 +490,7 @@ sign in and open the [subscription page](https://platform-home.qianwenai.com/ana
 press F5 → F12 → Network (tick **Preserve log**) → filter by `cs-data` → copy the **entire `Cookie:` request header line**
 of the **`cs-data.qianwenai.com/data/api.json`** request (`action=BroadScopeAspnGateway`) → store it as one line
 `BAILIAN_CONSOLE_COOKIE: <content>` → click "updated" in the panel to refresh.
-Three hard requirements - miss any one and this card errors, and **the error code says which one**:
+Four hard requirements - miss any one and this card errors, and **the error code says which one**:
 
 - **It must come from the host the plugin actually calls** (`cs-data.qianwenai.com`). Cookies are domain-scoped, so one
   copied from another console domain will not work (seen twice in the field in 2026-10: filtering by the old hint's
@@ -506,6 +506,13 @@ Three hard requirements - miss any one and this card errors, and **the error cod
   how you tell whether the token was renamed, moved a level deeper, or simply never issued for this session. Field case 2026-11-03: the
   ticket was plainly there while the old wording kept asserting "probably a cookie from another host", so re-pasting
   the cookie could never fix it.
+- **The session itself must still be alive.** When `user/info.json` answers `code=ConsoleNeedLogin` (the console's own
+  frontend redirects to the login page on that code), the login state is gone and no `sec_token` is issued at all:
+  **the missing token is a symptom**. The plugin reports **`ConsoleSessionExpired`** and says plainly that copying
+  `BAILIAN_CONSOLE_SECTOKEN` by hand cannot help - sign in to the subscription page again, press F5 and re-copy the
+  whole cookie line (the `sec_token` is still fetched automatically). Field case 2026-12-04: the ticket was present,
+  `info.json` said "please sign in" and the gateway said `NotLogined`; the old build called that `MissingSecToken`,
+  which kept pointing at the hand-copied `secToken` - a road that never works for a dead session.
 
 When both the ticket and the `sec_token` are in place and the gateway still refuses, the only cause left is an
 **expired session** (cookies usually last a few weeks): sign in again and re-copy on the spot. On rejection the panel
@@ -670,7 +677,7 @@ see [`SECURITY.md`](https://github.com/xinghe-1018/dsh-token-plan-quota/blob/mai
 
 ```bash
 npm run check                       # all seven steps below
-node test/host.mjs                  # 1089 assertions, offline
+node test/host.mjs                  # 1097 assertions, offline
 node test/client.mjs                # 1440 assertions, fake React/DOM/fetch
 node test/guards.mjs                # 727 assertions: behaviour matrices of the gates themselves
 node scripts/check-manifest.mjs     # manifest self-check (installability, outbound hosts, license, zero deps)
@@ -680,7 +687,7 @@ node scripts/check-submission.mjs   # directory-submission entry self-check
 ```
 
 `check-docs` is not decoration: it takes the numbers written in these READMEs - "26 DEFAULTS keys, a 27-row
-config table, 8 sources, 8 declared outbound hosts, 1089/1440 tests plus 727 guards assertions" - and checks them against
+config table, 8 sources, 8 declared outbound hosts, 1097/1440 tests plus 727 guards assertions" - and checks them against
 the code and a real test run, so a drifting number turns CI red (verified with a deliberately broken copy that it does
 fail).
 

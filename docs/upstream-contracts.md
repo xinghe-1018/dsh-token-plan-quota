@@ -75,7 +75,7 @@
 | # | 项 | 事实 | 用于什么 |
 |---|---|---|---|
 | 1 | 完整 Api | `zeldaEasy.bailian-telemetry.platform-model.getModelMonitorDataWithOss`（挂在平台数据网关 `POST https://cs-data.qianwenai.com/data/api.json?action=…` 的 `Data` 里，与上面额度查询同一族网关） | 目前唯一能给出「官方账号侧按天 token 明细」的接口；额度接口只给百分比，不给绝对量 |
-| 2 | 鉴权 | **平台登录 Cookie**，与上面「千问 Token Plan」一行同源（`sec_token` 仍从 `GET https://platform-home.qianwenai.com/tool/user/info.json` 自动取） | 不需要 API Key、不需要 Admin/Management key；Cookie 过期就是 `official-login-expired` |
+| 2 | 鉴权 | **平台登录 Cookie**，与上面「千问 Token Plan」一行同源（`sec_token` 仍从 `GET https://platform-home.qianwenai.com/tool/user/info.json` 自动取） | 不需要 API Key、不需要 Admin/Management key；Cookie 过期就是 `official-login-expired`（控制台会话失效则先报 `ConsoleSessionExpired`，同样归到这一档） |
 | 3 | 请求体 | `Data.reqDTO = { productMode: "TokenPlanPersonal", startTime, endTime, step: 86400, metricFilters: [{ aggMethod: "sum", metricName: "model_usage" }] }` | 参数只走 `reqDTO`；`step` 固定 86400（天），本插件不做小时级 |
 | 4 | 时间窗 | `startTime` = 起日**本地零点**，`endTime` = 止日**本地零点 + 1 天**（右开区间，不是止日 23:59） | 按本地日切窗，跨时区/跨日边界不会漏掉最后一天；与宿主统计用的本地日界一致 |
 | 5 | 单次区间上限 | 前端传 `maxDayRangeDays: 31`，但**网关按 30 天卡**：2026-11-13 实测 2026-10-01..10-31 回 `ConsoleApiError: time range cannot be longer than 30 days`，改成 10-01..10-30 成功；再长官方改走导出任务（见第 12 条） | 宿主按 **30 天**切 chunk 查询再合并，`coverage.chunks` 记实际块数、`step: "day"` 记粒度 |
@@ -136,6 +136,10 @@
   **取不到时单独报 `MissingSecToken`** 并带原因（`no-token` / `http-<状态>` / `network:<错误名>`），不把它混进 Cookie 的问题里；
   原因写成 `no-token` 时错误里再附那份响应的**键名骨架**（`jsonKeyShape`：只下探一层、只列名字与类型），
   用来判断 token 是改名、挪层还是会话压根没发——这是 2026-11-03 之后才有的线索，之前只能盲猜重抄；
+- **`info.json` 回 `code=ConsoleNeedLogin` 时单独报 `ConsoleSessionExpired`**（2026-12-04 实机）：控制台前端见到这个码
+  直接 throw `You need to log in.`（跳登录页），那份响应里也不会有 `secToken`——此时缺 token 只是**结果**，
+  手抄 `BAILIAN_CONSOLE_SECTOKEN` 永远无效（死会话签不出 sec_token）；提示指向"重新登录订阅页 + F5 后重抄整行 Cookie"。
+  判定顺序上 `ConsoleNeedLogin` 先于 `no-token`：先看上游有没有明说没登录，再谈 token 取没取到；
 - 登录票据是 `login_qianwenai_ticket`：网关回 `NotLogined` 时，插件会把**收到的 Cookie 名**与目标主机写进错误里，
   抄错主机（只有 `cna`/`cnaui`/`tfstk` 这类反爬 Cookie）当场看得出来（2026-10-06 实机踩过）；
   三种成因分流到 2026-11-03 才分得开——票据在场而 token 没附上时上游同样回 `NotLogined`，旧文案一律断言"多半抄错了

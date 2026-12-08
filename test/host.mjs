@@ -4584,6 +4584,26 @@ function recursiveKeys(value, out = []) {
   check('030 记账：显式 usageExcludeProviders 生效（本地服务挂了 dummy Key 的兜底）',
     __internals.resolveUsageLocalProviders(recordCfg, ctxStub).has('explicit-local'), true)
 
+  // 折算卡（「如果只用单个模型」的选型 chips 与「每个模型各自的比值」）走的是同一份
+  // buildUsageSnapshot 的 models：本机模型若从这里漏出，屏上就又能挑到 qwen4-35b-a3b-ud-iq2_s。
+  const NEXT_MONTH = new Date(new Date(AT).getFullYear(), new Date(AT).getMonth() + 1, 1).getTime()
+  const creditsCard = {
+    id: 'token-plan-console', unit: 'Credits', total: 80000, used: 100, usedPercent: 0.125,
+    meters: [{ key: 'monthly', unit: 'Credits', total: 80000, used: 100, usedPercent: 0.125, resetAt: NEXT_MONTH }],
+  }
+  const creditsOfficial = {
+    totals: { tokens: 1_000_000, input: 900_000, cacheRead: 0, output: 100_000 },
+    range: { from: '2026-11-01', to: '2026-11-14', days: 14 },
+    coverage: { cached: false },
+  }
+  const credits = composeCreditsToken({ card: creditsCard, official: creditsOfficial, localTotals: snap, now: AT })
+  check('030 折算卡：可用但模型行只留云端（available）', [credits.available, credits.ratio.models.length], [true, snap.models.length])
+  check('030 折算卡：模型选型 chips 与本机过滤后的快照同源',
+    credits.ratio.models.map(item => item.id), snap.models.map(item => item.id))
+  ok('030 折算卡：ratio.models 里没有本机 provider',
+    credits.ratio.models.every(item => !String(item.id).startsWith('strata-local/')))
+  ok('030 折算卡：本机 tokens 不进 local 总量', credits.tokens.local === snap.totals.tokens)
+
   // 实例卡：历史账本里残留的本机行也不露面（与 /usage 同口径）。
   const monthKeyOf = date => date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0')
   usageLedger.months[monthKeyOf(new Date())] = {

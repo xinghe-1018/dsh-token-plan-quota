@@ -684,7 +684,7 @@ see [`SECURITY.md`](https://github.com/xinghe-1018/dsh-token-plan-quota/blob/mai
 
 ```bash
 npm run check                       # all seven steps below
-node test/host.mjs                  # 1124 assertions, offline
+node test/host.mjs                  # 1128 assertions, offline
 node test/client.mjs                # 1472 assertions, fake React/DOM/fetch
 node test/guards.mjs                # 727 assertions: behaviour matrices of the gates themselves
 node scripts/check-manifest.mjs     # manifest self-check (installability, outbound hosts, license, zero deps)
@@ -694,7 +694,7 @@ node scripts/check-submission.mjs   # directory-submission entry self-check
 ```
 
 `check-docs` is not decoration: it takes the numbers written in these READMEs - "28 DEFAULTS keys, a 29-row
-config table, 8 sources, 8 declared outbound hosts, 1124/1472 tests plus 727 guards assertions" - and checks them against
+config table, 8 sources, 8 declared outbound hosts, 1128/1472 tests plus 727 guards assertions" - and checks them against
 the code and a real test run, so a drifting number turns CI red (verified with a deliberately broken copy that it does
 fail).
 

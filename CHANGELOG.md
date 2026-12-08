@@ -10,6 +10,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **本机模型被算进套餐用量（030，2026-12-08 实机）**：本机 `strata-local`（llama.cpp，`http://127.0.0.1:8080/v1`）
+  的 23 次调用被折进用量统计，区间总量与模型排行里混进 968,635 input / 104,915 output tokens，看起来像套餐被本机吃掉一块。
+  现在自动判定**本机 / 局域网模型**并把它排除在套餐用量之外：判定要三条同时成立——读得到路由的 `baseURL`、
+  host 落在回环或私有网段、且该路由**没有 `apiKeyEnv` 凭据引用**。故意不看「host 是不是回环」一条就下结论：
+  回环上的云套餐反代（modlens，带 `apiKeyEnv`，实测 3,582 次真实套餐调用）必须照常计入，认不准就不排除——
+  少算真实用量比多算本地更糟；`.lan` / `.internal` 这类常被公司网关用来反代云端 API 的后缀也不摘。
+  排除发生在**聚合层**（`aggregateUsageRange` 的 `excludeProviders`）：索引仍全量折叠、历史可逆；
+  被排除的量以脚注写在统计屏底部（「另有 N 次本机 / 局域网模型的调用…未计入套餐用量」，中英成对），
+  区间内只有本机调用时空态明说「不计入套餐用量」而不是画 0。月账本、窗口实测与实例卡同样不再记本机调用
+  （`recentCalls` 仍保留，那是吞吐观测不是计费）；自动检测也不再给本机路由挂 `window:<provider>` 卡。
+  新增配置 `usageExcludeLocal`（默认 `true`）与 `usageExcludeProviders`（默认 `[]`，给带 dummy `apiKeyEnv` 的本地服务兜底）。
+  回归测试：`isLocalHost` 判定表、三种路由形态（本机 / 带凭据的回环反代 / 无 profile）、聚合三恒等式在排除后仍成立、
+  `coverage.excluded`、`only-local-usage` 空态、账本与实例卡过滤、客户端脚注中英与 0 值不渲染。
 - **控制台会话失效被误报成 `MissingSecToken`，把人一直引向手抄 `secToken`（2026-12-04 实机）**：票据
   `login_qianwenai_ticket` 在场时，`tool/user/info.json` 会直接回 `code=ConsoleNeedLogin`（控制台前端见到这个码就
   throw `You need to log in.`），此时 `secToken` 压根不会签发、网关也回 `BailianGateway.Login.NotLogined`；

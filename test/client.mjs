@@ -1695,7 +1695,7 @@ function findChip(node) {
   // 019 增了 4 个容量测算键（ModelPickTitle/Hint/Card/Note），155 → 159；
    // 022 又增 2 个（ModelPickEstimate/Share），159 → 161；023 删 3 个（Hint/Share/Note），161 → 158。
    // 024 删 6 个口径脚注键（CreditsNote/ModelsNote/RatioNote/NoteDelay/NoteCacheWrite/NoteNoCredits），158 → 152；025 加 1 个夜间折扣说明键（SingleModelNightNote），152 → 153。
-  check('zh / en 键数一致（新增文案必须两边都写）', [zh.length, en.length], [153, 153])
+  check('zh / en 键数一致（新增文案必须两边都写）', [zh.length, en.length], [154, 154])
   ok('只有 zh 有的键：无', zh.filter(key => !en.includes(key)).length === 0, zh.filter(key => !en.includes(key)))
   ok('只有 en 有的键：无', en.filter(key => !zh.includes(key)).length === 0, en.filter(key => !zh.includes(key)))
 
@@ -3538,6 +3538,132 @@ function rescuedFetch(n) {
   const own = collectText(node).join('')
   ok('T009 en 该行不带百分比、不提 Credits', !own.includes('%') && !/credit/i.test(own), own)
   ok('T009 en 既有「仅统计本机」来源声明仍是英文', collectText(tree).join(' ').includes('Only calls made by this DSH instance are counted'))
+}
+
+
+/* ==================================================== T030：本机模型不计入套餐用量 */
+
+/** 本机快照带上 coverage.excluded（宿主 030 的增量字段）。 */
+function excludedFetch(calls, tokens, extra = {}) {
+  return usageFetch((snapshot) => ({
+    ...snapshot,
+    ...extra,
+    coverage: { ...snapshot.coverage, excluded: { calls, tokens, providers: ['strata-local'] } },
+  }))
+}
+
+/* T030 ①：静态门禁 —— 钩子、条件、双语键与文案原句。 */
+{
+  const code = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+  ok('T030 源码渲染 data-usage-local-excluded 钩子（原始调用数进属性）', code.includes('"data-usage-local-excluded": String(excludedCalls)'))
+  ok('T030 只有 excludedCalls > 0 才追加这一行', code.includes('if (excludedCalls > 0) {'))
+  check('T030 COPY 的 usageLocalExcluded 在 zh / en 各一处', (code.match(/usageLocalExcluded:/g) ?? []).length, 2)
+
+  const zhBlock = /const COPY = \{\n      zh: \{([\s\S]*?)\n      \},/.exec(code)
+  const enBlock = /\n      en: \{([\s\S]*?)\n      \},/.exec(code)
+  const zhLine = /usageLocalExcluded: "([^"]*)"/.exec(zhBlock?.[1] ?? '')?.[1]
+  const enLine = /usageLocalExcluded: "([^"]*)"/.exec(enBlock?.[1] ?? '')?.[1]
+  check('T030 zh 文案是 INTERFACE §3 的原句',
+    zhLine, '另有 {n} 次本机 / 局域网模型的调用（{tokens} tokens）未计入套餐用量。')
+  check('T030 en 文案是 INTERFACE §3 的原句',
+    enLine, '{n} call(s) to local / LAN models ({tokens} tokens) are not counted against your plan.')
+  ok('T030 双语文案都不带百分比', !String(zhLine).includes('%') && !String(enLine).includes('%'))
+  ok('T030 双语文案都不提 Credits', !/credit/i.test(String(zhLine)) && !/credit/i.test(String(enLine)))
+}
+
+/* T030 ②：excluded > 0 —— 脚注多一行，数字与钩子对得上，既有行不被挤掉。 */
+{
+  const bundle = await mountUsage({ fetchImpl: excludedFetch(3, 1234) })
+  resetHooks()
+  const tree = await settle(bundle.renderUsage, 8)
+  const notes = findNodes(tree, 'tpq-usage-notes')
+  check('T030 脚注块仍然只有一块', notes.length, 1)
+  const nodes = nodesWithProp(tree, 'data-usage-local-excluded')
+  check('T030 excluded>0 时脚注恰好多一行', nodes.length, 1)
+  check('T030 钩子带原始调用数（不是格式化后的串）', nodes[0]?.props?.['data-usage-local-excluded'], '3')
+  check('T030 中文文案按 INTERFACE §3 渲染', collectText(nodes[0]).join(''),
+    '另有 3 次本机 / 局域网模型的调用（1,234 tokens）未计入套餐用量。')
+  ok('T030 新行落在同一块脚注里', notes[0] !== undefined && nodesWithProp(notes[0], 'data-usage-local-excluded').length === 1)
+  check('T030 有 excluded 时脚注行数 = 既有 2 行 + 1', notes[0] === undefined ? -1 : notes[0].children.length, 3)
+  ok('T030 既有「仅统计本机」脚注仍渲染（口径说明是追加，不是替换）',
+    collectText(tree).join(' ').includes('仅统计本机 DSH 发出的调用；其他设备的用量不在此列。'))
+}
+
+/* T030 ③：excluded = 0 —— 不渲染，既有截图逐像素不变。 */
+{
+  const bundle = await mountUsage({ fetchImpl: excludedFetch(0, 0) })
+  resetHooks()
+  const tree = await settle(bundle.renderUsage, 8)
+  const notes = findNodes(tree, 'tpq-usage-notes')
+  check('T030 excluded=0 时一行都不渲染', nodesWithProp(tree, 'data-usage-local-excluded').length, 0)
+  check('T030 excluded=0 时脚注 = 既有 2 行', notes[0] === undefined ? -1 : notes[0].children.length, 2)
+}
+
+/* T030 ④：老宿主 / 缺键 —— coverage 没有 excluded 时同 0，不抛也不渲染。 */
+{
+  const bundle = await mountUsage()
+  resetHooks()
+  const tree = await settle(bundle.renderUsage, 8)
+  check('T030 coverage 缺 excluded 键时同样不渲染（老宿主兼容）',
+    nodesWithProp(tree, 'data-usage-local-excluded').length, 0)
+  ok('T030 缺键时其余脚注照常', collectText(tree).join(' ').includes('仅统计本机 DSH 发出的调用'))
+}
+
+/* T030 ⑤：四位数走千分位，不能被压成 1.2K。 */
+{
+  const bundle = await mountUsage({ fetchImpl: excludedFetch(1234, 1234) })
+  resetHooks()
+  const tree = await settle(bundle.renderUsage, 8)
+  const node = nodesWithProp(tree, 'data-usage-local-excluded')[0]
+  check('T030 调用数走千分位', collectText(node).join(''),
+    '另有 1,234 次本机 / 局域网模型的调用（1,234 tokens）未计入套餐用量。')
+  check('T030 属性仍是原始数字', node?.props?.['data-usage-local-excluded'], '1234')
+}
+
+/* T030 ⑥：英文界面 —— en 文案、无中文、无 % / Credits。 */
+{
+  const bundle = await mountUsage({ lang: 'en-US', fetchImpl: excludedFetch(3, 1234) })
+  resetHooks()
+  const tree = await settle(bundle.renderUsage, 8)
+  const node = nodesWithProp(tree, 'data-usage-local-excluded')[0]
+  // en 的 formatTokens 是紧凑量纲（1234 → 1.2K），这里验的是文案骨架与数字都到位。
+  check('T030 en 文案按 INTERFACE §3 渲染', collectText(node).join(''),
+    '3 call(s) to local / LAN models (1.2K tokens) are not counted against your plan.')
+  ok('T030 en 该行不含中文字符', !/[\u3400-\u9fff]/u.test(collectText(node).join('')), collectText(node).join(''))
+  ok('T030 en 该行不带百分比、不提 Credits',
+    !collectText(node).join('').includes('%') && !/credit/i.test(collectText(node).join('')))
+}
+
+/* T030 ⑦：区间内只有本机调用 —— 空态不能让人以为统计坏了：host hint 按界面语言上屏。 */
+{
+  const zhBundle = await mountUsage({
+    fetchImpl: usageFetch((snapshot) => ({
+      ...snapshot,
+      emptyReason: 'only-local-usage',
+      hint: '区间内只有本机 / 局域网模型的 5 次调用，不计入套餐用量',
+      hintEn: 'Only 5 local / LAN model calls in this range; they are not counted against your plan',
+      totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, tokens: 0 },
+      models: [],
+    })),
+  })
+  resetHooks()
+  const zhText = collectText(await settle(zhBundle.renderUsage, 8)).join(' ')
+  ok('T030 zh 空态显示"不计入套餐用量"的说明', zhText.includes('不计入套餐用量'), zhText.slice(-200))
+
+  const enBundle = await mountUsage({
+    lang: 'en-US',
+    fetchImpl: usageFetch((snapshot) => ({
+      ...snapshot,
+      emptyReason: 'only-local-usage',
+      hint: '区间内只有本机 / 局域网模型的 5 次调用，不计入套餐用量',
+      hintEn: 'Only 5 local / LAN model calls in this range; they are not counted against your plan',
+      totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, tokens: 0 },
+      models: [],
+    })),
+  })
+  resetHooks()
+  const enText = collectText(await settle(enBundle.renderUsage, 8)).join(' ')
+  ok('T030 en 空态用英文 hint，不混中文', enText.includes('not counted against your plan') && !/[\u3400-\u9fff]/u.test(enText), enText.slice(-200))
 }
 
 /* ======================================================== T010（spec 010）按月查询 */

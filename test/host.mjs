@@ -1185,11 +1185,31 @@ try {
 
 /* ============================================ 15. 自动检测（纯函数层，不需要任何真 Key） */
 
-const { detectSources, PLATFORM_RULES, hostOf } = await import('../lib/detect.js')
+const { detectSources, detectLocalProviders, isLocalHost, isLocalUrl, PLATFORM_RULES, hostOf } = await import('../lib/detect.js')
 
 check('hostOf 取裸 host', hostOf('https://api.moonshot.cn/v1/users/me/balance'), 'api.moonshot.cn')
 check('hostOf 去端口与凭据', hostOf('https://u:p@Gateway.Example.com:8443/v1'), 'gateway.example.com')
 check('hostOf 空值不抛', [hostOf(''), hostOf(undefined), hostOf(null)], ['', '', ''])
+
+// 030：本地地址判定表（判错任一格，要么漏摘本机模型，要么把云反代摘掉）。
+check('030 isLocalHost：回环 / 私网 / 链路本地 / CGNAT 判本地',
+  ['127.0.0.1', '127.1.2.3', '10.0.0.5', '172.16.0.1', '172.31.255.255', '192.168.1.2', '169.254.10.1', '100.64.0.1',
+    'localhost', 'LOCALHOST', 'app.local', 'box.home.arpa', '[::1]', '::1', 'fd12:3456::1', 'fe80::1%eth0'].map(isLocalHost),
+  [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true])
+check('030 isLocalHost：公网 / 内网域名 / 畸形一律不判本地',
+  ['api.deepseek.com', '8.8.8.8', '172.32.0.1', '100.128.0.1', 'gateway.internal', 'gw.lan', '', 'not a host', '256.1.1.1'].map(isLocalHost),
+  [false, false, false, false, false, false, false, false, false])
+check('030 isLocalUrl：解析 hostname 后判定（带端口/路径也算）',
+  [isLocalUrl('http://127.0.0.1:8080/v1'), isLocalUrl('https://api.deepseek.com/v1'), isLocalUrl(''), isLocalUrl('not-a-url')],
+  [true, false, false, false])
+check('030 detectLocalProviders：有 profile 无 apiKeyEnv 才判本地', detectLocalProviders({
+  routes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+  profiles: {
+    a: { baseURL: 'http://127.0.0.1:8080/v1' },
+    b: { baseURL: 'http://127.0.0.1:8787/v1', apiKeyEnv: 'K' },
+    c: { baseURL: 'https://api.deepseek.com' },
+  },
+}).map(row => row.id), ['a'])
 
 const one = result => result.sources[0]
 const qwen = detectSources({
@@ -1251,19 +1271,39 @@ check('自建网关路径里带官方域名不算命中', detectSources({
   routes: [{ id: 'gw' }], profiles: { gw: { baseURL: 'https://gw.internal/proxy/api.moonshot.cn/v1' } },
 }).sources[0].id, 'window:gw')
 check('规则表里每个 preset 名都真实存在于 PRESETS', PLATFORM_RULES.every(rule => rule.presets.every(preset => PRESETS[preset] !== undefined)), true)
-check('空输入不炸', detectSources({ routes: [], profiles: {} }), { sources: [], skipped: [], uncovered: [] })
+check('空输入不炸', detectSources({ routes: [], profiles: {} }), { sources: [], skipped: [], uncovered: [], local: [] })
 
-// 名字像不是一回事：本地代理路由只是名字里带了别家牌子，有 baseURL 就只信 baseURL。
-const proxied = detectSources({
-  routes: [{ id: 'deepseek-modlens', name: 'DeepSeek via Modlens' }],
-  profiles: { 'deepseek-modlens': { baseURL: 'http://127.0.0.1:8787/v1' } },
+// 030：本机 / 局域网模型不进套餐口径，也不挂"实测窗口"卡（那张卡是给认不出的云路由兜底的）。
+const localOnly = detectSources({
+  routes: [{ id: 'strata-local', name: 'Strata 本地 Qwen4' }],
+  profiles: { 'strata-local': { baseURL: 'http://127.0.0.1:8080/v1' } },
 })
-check('有 baseURL 时不许按路由名冒充别家（这就是"两个余量窗口"的根因）', proxied.sources.map(s => s.id), ['window:deepseek-modlens'])
-check('被代理的路由落进 uncovered，可诊断', proxied.uncovered, ['deepseek-modlens'])
-check('代理过的 Token Plan 路由也不顶官方卡', detectSources({
-  routes: [{ id: 'modlens-qwen-token-plan-cn' }],
-  profiles: { 'modlens-qwen-token-plan-cn': { baseURL: 'http://127.0.0.1:8787/v1' } },
-}).sources[0].id, 'window:modlens-qwen-token-plan-cn')
+check('030 本机模型：不开实测窗口卡', localOnly.sources, [])
+check('030 本机模型：不落 uncovered（它不是"认不出的云路由"）', localOnly.uncovered, [])
+check('030 本机模型：诊断留痕 local-route + host', [localOnly.skipped[0]?.preset, localOnly.skipped[0]?.reason, localOnly.skipped[0]?.host], ['window:strata-local', 'local-route', '127.0.0.1'])
+check('030 本机模型：local 列表交出去（接线层据此做用量排除）', localOnly.local.map(row => [row.id, row.by]), [['strata-local', 'local-baseurl']])
+// 反例（最要紧的一条）：回环上的**云套餐反代**（modlens 形态）真实消耗套餐额度，必须继续计入。
+// 它靠 apiKeyEnv 取凭据——"有没有 apiKeyEnv"就是不误摘它的判据。
+const proxiedCloud = detectSources({
+  routes: [{ id: 'deepseek-modlens', name: 'DeepSeek via Modlens' }],
+  profiles: { 'deepseek-modlens': { baseURL: 'http://127.0.0.1:8787/v1', apiKeyEnv: 'DEEPSEEK_API_KEY' } },
+})
+check('030 回环反代云套餐：仍给实测窗口（别把真实用量摘掉）', proxiedCloud.sources.map(s => s.id), ['window:deepseek-modlens'])
+check('030 回环反代云套餐：不算本地', proxiedCloud.local, [])
+check('030 回环反代云套餐：落 uncovered 可诊断', proxiedCloud.uncovered, ['deepseek-modlens'])
+// modlens 真身（只动态注册路由、没有可配置 profile）→ 拿不到 baseURL，照旧兜底窗口。
+// 路由 id 里带平台关键词时会被关键词规则认走（既有行为）；这里只验"没有 profile ⇒ 不判本地"。
+check('030 无 profile 的代理路由照旧兜底窗口', detectSources({
+  routes: [{ id: 'local-relay' }], profiles: {},
+}).sources[0].id, 'window:local-relay')
+check('030 无 profile 的路由不算本地', detectSources({
+  routes: [{ id: 'local-relay' }], profiles: {},
+}).local, [])
+// 有 baseURL 时不许按路由名冒充别家（与是否本地无关）：云端 host 认不出 → 兜底窗口。
+check('030 有 baseURL 时不许按路由名冒充别家', detectSources({
+  routes: [{ id: 'deepseek-looking-glass', name: 'deepseek' }],
+  profiles: { 'deepseek-looking-glass': { baseURL: 'https://relay.example.com/v1' } },
+}).sources.map(s => s.id), ['window:deepseek-looking-glass'])
 // 完全拿不到 baseURL 时（出厂适配器不写 settings 分节）才降级信路由名——deepseek-official 就是这种。
 check('拿不到 baseURL 才降级用路由名', detectSources({ routes: [{ id: 'deepseek-official' }], profiles: {} }).sources[0].detected.by, 'routeId')
 
@@ -2666,8 +2706,10 @@ function recursiveKeys(value, out = []) {
     check('009 懒加载：数据源仍是 session-index（不是 in-process）', lazySnap.source.kind, 'session-index')
     check('009 懒加载：coverage 从已加载索引回填会话数',
       [lazySnap.coverage.sessions, lazySnap.coverage.indexed], [1, 1])
-    check('009 coverage：新四键缺省 0、旧五键在前',
-      Object.keys(lazySnap.coverage), ['sessions', 'indexed', 'failed', 'unknownModel', 'skippedOld', 'scanned', 'rescued', 'scanFailed', 'scanDeferred'])
+    check('009 coverage：新四键缺省 0、旧五键在前（030 追加的 excluded 在末尾）',
+      Object.keys(lazySnap.coverage), ['sessions', 'indexed', 'failed', 'unknownModel', 'skippedOld', 'scanned', 'rescued', 'scanFailed', 'scanDeferred', 'excluded'])
+    check('030 coverage.excluded：没有本机调用时是 0 / 空表',
+      [lazySnap.coverage.excluded.calls, lazySnap.coverage.excluded.tokens, lazySnap.coverage.excluded.providers], [0, 0, []])
     check('009 coverage：首请求的兜底计数为 0',
       [lazySnap.coverage.scanned, lazySnap.coverage.rescued, lazySnap.coverage.scanFailed, lazySnap.coverage.scanDeferred], [0, 0, 0, 0])
     ok('009 coverage：不出现 scanSkipped 键', !('scanSkipped' in lazySnap.coverage))
@@ -3876,7 +3918,8 @@ function recursiveKeys(value, out = []) {
   }
 
   check('017 DEFAULTS：creditsDailyPath 默认落点', DEFAULTS.creditsDailyPath, '$DSH_HOME/token-plan-quota.credits-daily.json')
-  check('017 DEFAULTS：配置键 25 → 26', Object.keys(DEFAULTS).length, 26)
+  check('030 DEFAULTS：配置键 26 → 28（新增 usageExcludeLocal / usageExcludeProviders）', Object.keys(DEFAULTS).length, 28)
+  check('030 DEFAULTS：本机模型默认不计入，显式排除表默认空', [DEFAULTS.usageExcludeLocal, DEFAULTS.usageExcludeProviders], [true, []])
 
   // 纯函数：快照形状与数值。
   const SNAP = creditsDailySnapshotOf({
@@ -4452,6 +4495,105 @@ function recursiveKeys(value, out = []) {
   ok('029② list 卡"全被关键词过滤"分支也有英文（顺序语句取代嵌套三元后逐分支覆盖）',
     typeof listFiltered.emptyReasonEn === 'string' && /filtered out by keywords/.test(listFiltered.emptyReasonEn),
     String(listFiltered.emptyReasonEn))
+}
+
+// 030 本机 / 局域网模型不计入套餐用量：判定 → 聚合 → 快照 → 记账 → 实例卡
+{
+  const mkCtx = (persistence, routes, profiles) => ({
+    logger: { warn() {} },
+    get(name) {
+      if (name === 'webServer') return { register: () => () => {} }
+      if (name === 'tools') return { register: () => () => {} }
+      if (name === 'sessionPersistence') return persistence
+      if (name === 'llm') {
+        return {
+          listProviders: () => routes,
+          listConfigurableProviders: () => Object.keys(profiles).map(provider => ({ provider, settingsNs: 'llm-pi-ai', settingsPath: ['providers'] })),
+        }
+      }
+      if (name === 'settings') return { get: ns => (ns === 'llm-pi-ai' ? { providers: profiles } : undefined) }
+      return undefined
+    },
+    effect(fn) { fn(); return () => {} },
+    on() { return () => {} },
+  })
+  const AT = Date.now()
+  const routes = [{ id: 'strata-local' }, { id: 'deepseek-modlens' }, { id: 'qwen-token-plan-cn' }]
+  const profiles = {
+    // 真·本机：回环 + 没有 apiKeyEnv。
+    'strata-local': { baseURL: 'http://127.0.0.1:8080/v1', headers: { authorization: 'Bearer local' } },
+    // 回环上的云套餐反代：靠 apiKeyEnv 取凭据 → 必须继续计入。
+    'deepseek-modlens': { baseURL: 'http://127.0.0.1:8787/v1', apiKeyEnv: 'QWEN_TOKEN_PLAN_CN_API_KEY' },
+    'qwen-token-plan-cn': { baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1', apiKeyEnv: 'QWEN_TOKEN_PLAN_CN_API_KEY' },
+  }
+  const events = [
+    headerEvent(1, AT - 5000, 'strata-local', 'qwen4-35b-a3b-ud-iq2_s'),
+    usageEvent(2, AT - 4000, { inputTokens: 100, outputTokens: 10 }),
+    headerEvent(3, AT - 3000, 'deepseek-modlens', 'deepseek-v4.1-flash-1017'),
+    usageEvent(4, AT - 2500, { inputTokens: 400, outputTokens: 40 }),
+    headerEvent(5, AT - 2000),
+    usageEvent(6, AT - 1000, { inputTokens: 1000, outputTokens: 200 }),
+  ]
+  const persistence = makeFakePersistence({ 'sess-030': { revision: 'r1', events } })
+  const ctx = mkCtx(persistence, routes, profiles)
+  const row = { sources: [], usageIndexPath: join(TEST_HOME, 'usage-index-030.json') }
+  resetInstanceState()
+  apply(ctx, row)
+  const cfg = effectiveConfig(row, ctx)
+  await runUsageSync(ctx, cfg)
+  const snap = buildUsageSnapshot(cfg, ctx, { days: 7 })
+
+  // 口径：本机那 110 tokens / 1 次调用被摘掉，回环反代（modlens）照旧算。
+  check('030 快照：本机模型不进 totals，回环反代仍计入',
+    [snap.totals.input, snap.totals.output, snap.totals.calls, snap.totals.tokens], [1400, 240, 2, 1640])
+  check('030 快照：models 里没有本机 provider',
+    snap.models.map(item => item.id), ['qwen-token-plan-cn/qwen3.8-flash', 'deepseek-modlens/deepseek-v4.1-flash-1017'])
+  check('030 快照：coverage.excluded 交代被摘掉的量',
+    [snap.coverage.excluded.calls, snap.coverage.excluded.tokens, snap.coverage.excluded.providers], [1, 110, ['strata-local']])
+  assertTotalsIdentity('030 快照', snap)
+  ok('030 快照：没有百分号（不派生比例）', !JSON.stringify(snap).includes('%'))
+  ok('030 快照：索引仍是全量（删除只发生在聚合层，路由删了还能回算）',
+    JSON.stringify(__internals.usageIndex.days).includes('strata-local/qwen4-35b-a3b-ud-iq2_s'))
+
+  // 区间里只有本机调用：明确说"没算"，而不是让人以为统计坏了。
+  resetInstanceState()
+  const onlyLocal = makeFakePersistence({
+    'sess-030-only': { revision: 'r1', events: [headerEvent(1, AT - 2000, 'strata-local', 'qwen4-35b-a3b-ud-iq2_s'), usageEvent(2, AT - 1000, { inputTokens: 5, outputTokens: 1 })] },
+  })
+  const ctxOnly = mkCtx(onlyLocal, routes, profiles)
+  const rowOnly = { sources: [], usageIndexPath: join(TEST_HOME, 'usage-index-030-only.json') }
+  apply(ctxOnly, rowOnly)
+  const cfgOnly = effectiveConfig(rowOnly, ctxOnly)
+  await runUsageSync(ctxOnly, cfgOnly)
+  const snapOnly = buildUsageSnapshot(cfgOnly, ctxOnly, { days: 7 })
+  check('030 只有本机调用：totals 为 0、emptyReason 指名 only-local-usage', [snapOnly.totals.calls, snapOnly.emptyReason], [0, 'only-local-usage'])
+  ok('030 只有本机调用：hint 写清"不计入套餐用量"', /本机|局域网/.test(snapOnly.hint) && /不计入/.test(snapOnly.hint))
+
+  // 记账层：本机调用不进月账本 / 降级日桶，但吞吐窗口照记（那是性能观测）。
+  resetInstanceState()
+  const recordCfg = effectiveConfig({ usagePath: join(TEST_HOME, 'usage-030.json'), usageExcludeProviders: ['explicit-local'] }, ctx)
+  __internals.resolveUsageLocalProviders(recordCfg, ctx)
+  recordUsage(recordCfg, 'strata-local', 'qwen4-35b-a3b-ud-iq2_s', { inputTokens: 10, outputTokens: 1 })
+  recordUsage(recordCfg, 'explicit-local', 'dummy', { inputTokens: 20, outputTokens: 2 })
+  recordUsage(recordCfg, 'qwen-token-plan-cn', 'qwen3.8-flash', { inputTokens: 30, outputTokens: 3 })
+  const ledgerText = JSON.stringify(usageLedger.months)
+  ok('030 记账：本机 / 显式排除的 provider 不写月账本', !ledgerText.includes('strata-local') && !ledgerText.includes('explicit-local'))
+  ok('030 记账：云侧照旧入账', ledgerText.includes('qwen-token-plan-cn'))
+  check('030 记账：吞吐窗口仍记本机调用（性能观测与套餐账分开）',
+    recentCalls.some(call => call.provider === 'strata-local'), true)
+  check('030 记账：显式 usageExcludeProviders 生效（本地服务挂了 dummy Key 的兜底）',
+    __internals.resolveUsageLocalProviders(recordCfg, ctxStub).has('explicit-local'), true)
+
+  // 实例卡：历史账本里残留的本机行也不露面（与 /usage 同口径）。
+  const monthKeyOf = date => date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0')
+  usageLedger.months[monthKeyOf(new Date())] = {
+    'strata-local qwen4-35b-a3b-ud-iq2_s': { input: 900, cacheRead: 0, cacheWrite: 0, output: 90, calls: 2 },
+    'qwen-token-plan-cn qwen3.8-flash': { input: 300, cacheRead: 0, cacheWrite: 0, output: 30, calls: 1 },
+  }
+  // 上面用 ctxStub 验显式名单时把缓存刷成了只含显式项；实例卡要的是完整判定，先按真实拓扑再刷一次。
+  __internals.resolveUsageLocalProviders(recordCfg, ctx)
+  const card = buildInstanceCard(recordCfg)
+  check('030 实例卡：跳过本机 provider 的账本行', [card.tokens, card.calls, card.items.map(item => item.provider)], [330, 1, ['qwen-token-plan-cn']])
 }
 
 // 收尾，不留垃圾；Windows 上账本落盘可能还在收尾，给它几次重试。

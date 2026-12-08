@@ -265,6 +265,11 @@ conversation main area and keeps the sidebar; `Esc` or the `✕` in the title ro
   the denominator is 0). Every model row carries the same four shares plus its hit rate. These describe usage
   composition, not remaining quota and certainly not a quota ratio. The formulas are no longer on screen (024);
   they live in this section and in the specs.
+- **Local / LAN models are not counted**: a model detected as local (loopback or private range, with no credential
+  reference on its route) never enters the plan usage statistics and gets no automatic `window:<provider>` card.
+  The excluded volume is disclosed in a footnote at the bottom of the usage screen ("N call(s) to local / LAN
+  models … are not counted against your plan"); the index still keeps everything, so the filter is reversible.
+  Cloud-plan reverse proxies on loopback (with `apiKeyEnv`, e.g. modlens) and anything uncertain stay counted.
 - The data comes from the **host's own session events** (`sessionPersistence`), folded offline into a
   per-local-day index: the first run walks the existing sessions (measured here: 217 session directories, ~200 MB of
   logs, ~20 s to decode and fold), after which it syncs incrementally every 5 minutes, so the numbers are at most
@@ -406,7 +411,7 @@ apply without a restart** (it can also go in the bundle row's `config`; the JSON
 }
 ```
 
-The table below has 27 rows: 26 are keys of `DEFAULTS` in the code, and `moonshotRegion` is the exception - it is
+The table below has 29 rows: 28 are keys of `DEFAULTS` in the code, and `moonshotRegion` is the exception - it is
 not in `DEFAULTS` but is read by the Moonshot source through `regionConfigKey`. **One key per row, and the unit is
 part of every name** (`Minutes` / `Seconds` / `Ms`).
 
@@ -437,6 +442,8 @@ part of every name** (`Minutes` / `Seconds` / `Ms`).
 | `officialUsageMinutes` | `5` | Cache minutes for the official strip: the same range is reused for N minutes (`0` = always refetch) |
 | `usageScanFallback` | `true` | Whether the end of each sync also scans `usageScanPath` for session logs the host list does not mention. Off = trust the host list only (and keep missing the sessions it hides) |
 | `usageScanPath` | `$DSH_HOME/sessions` | Root directory of the fallback scan (two levels: project directory / session directory / log file) |
+| `usageExcludeLocal` | `true` | Models detected as **local / LAN** are left out of the plan usage statistics and get no automatic `window:<provider>` card. Detection requires all three: the route has a readable `baseURL`, its host is loopback or a private range (`127.0.0.0/8`, `::1`, `10/8`, `172.16/12`, `192.168/16`, …), and the route has **no `apiKeyEnv` credential reference**. Anything uncertain is still counted as cloud - a cloud-plan reverse proxy on loopback (e.g. modlens, which carries `apiKeyEnv`) keeps being counted, because under-reporting real plan usage is worse than counting a local model |
+| `usageExcludeProviders` | `[]` | Extra route ids to leave out of the usage statistics (for local servers that carry a dummy `apiKeyEnv`, where auto-detection cannot tell). Affects the usage aggregation and the automatic `window:` decision only; **the index is not deleted**, so reverting restores the numbers |
 | `minIntervalMs` | `1200` | Minimum interval between outbound calls (ms), throttling globally |
 | `timeoutMs` | `15000` | Per-request upstream timeout (ms, floor 1000) |
 
@@ -677,8 +684,8 @@ see [`SECURITY.md`](https://github.com/xinghe-1018/dsh-token-plan-quota/blob/mai
 
 ```bash
 npm run check                       # all seven steps below
-node test/host.mjs                  # 1097 assertions, offline
-node test/client.mjs                # 1440 assertions, fake React/DOM/fetch
+node test/host.mjs                  # 1124 assertions, offline
+node test/client.mjs                # 1472 assertions, fake React/DOM/fetch
 node test/guards.mjs                # 727 assertions: behaviour matrices of the gates themselves
 node scripts/check-manifest.mjs     # manifest self-check (installability, outbound hosts, license, zero deps)
 node scripts/check-docs.mjs         # every verifiable claim in the READMEs must match the code
@@ -686,8 +693,8 @@ node scripts/check-refs.mjs         # living docs must not cite "file:line" loca
 node scripts/check-submission.mjs   # directory-submission entry self-check
 ```
 
-`check-docs` is not decoration: it takes the numbers written in these READMEs - "26 DEFAULTS keys, a 27-row
-config table, 8 sources, 8 declared outbound hosts, 1097/1440 tests plus 727 guards assertions" - and checks them against
+`check-docs` is not decoration: it takes the numbers written in these READMEs - "28 DEFAULTS keys, a 29-row
+config table, 8 sources, 8 declared outbound hosts, 1124/1472 tests plus 727 guards assertions" - and checks them against
 the code and a real test run, so a drifting number turns CI red (verified with a deliberately broken copy that it does
 fail).
 

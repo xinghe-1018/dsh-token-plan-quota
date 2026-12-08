@@ -224,6 +224,10 @@ dsh plugin --profile web add ./dsh-token-plan-quota        # 本地目录
   **缓存命中率**（缓存命中 ÷（输入 + 缓存命中 + 缓存写入），保留一位小数；分母为 0 时显示 `—`）。
   模型排行每行同样带四类占比与命中率。这些都是**用量构成**，不是剩余额度，也更不是配额比例。
   两个公式不再上屏（024 撤掉脚注），算法与口径只写在本节与 `specs/` 里的 012 / 024 规格。
+- **本机 / 局域网模型不计入**：判定为本地（回环或私有网段、且该路由没有凭据引用）的模型，其调用与 tokens
+  不进入套餐用量统计，也不自动挂 `window:<provider>` 实测卡；被排除的量以脚注写在统计屏底部
+  （「另有 N 次本机 / 局域网模型的调用…未计入套餐用量」），索引本身仍保留全量，配置可逆。
+  回环上的云套餐反代（带 `apiKeyEnv`，如 modlens）与认不准的路由一律照常计入。
 - 数据来自**宿主自己的会话事件**（`sessionPersistence`），离线折叠成按本地日的索引：首轮要扫一遍历史会话
   （本机实测：215 个会话、211 MB，解码加折叠 20 秒量级），之后每 5 分钟增量同步，数字最多晚 5 分钟。
   它和明细里的「本实例实测用量」不是一套：那一块是**窗口**（默认 7 天，从第一次调用起算），这一屏是**按日/按周的历史**。
@@ -328,7 +332,7 @@ JSON 优先级更高）：
 }
 ```
 
-下表 27 行：26 行是代码里 `DEFAULTS` 的键，另 1 行 `moonshotRegion` 不在 `DEFAULTS` 中——它是 Moonshot 源
+下表 29 行：28 行是代码里 `DEFAULTS` 的键，另 1 行 `moonshotRegion` 不在 `DEFAULTS` 中——它是 Moonshot 源
 通过 `regionConfigKey` 读取的区选择器。**一个键一行，单位都写在键名里**（`Minutes`/`Seconds`/`Ms`）。
 
 | 键 | 默认 | 含义 |
@@ -358,6 +362,8 @@ JSON 优先级更高）：
 | `officialUsageMinutes` | `5` | 官方对照的缓存分钟数：同一区间在 N 分钟内复用上次结果（`0` = 每次回源） |
 | `usageScanFallback` | `true` | 同步末尾是否按 `usageScanPath` 的目录结构补扫宿主会话列表之外的会话日志。关掉 = 只信宿主给的列表（就会漏掉被它隐藏的会话） |
 | `usageScanPath` | `$DSH_HOME/sessions` | 兜底扫描的根目录（两级：项目目录/会话目录/日志文件） |
+| `usageExcludeLocal` | `true` | 自动判定为**本机 / 局域网**的模型不计入套餐用量统计，也不挂 `window:<provider>` 实测卡。判定要三条同时成立：读得到该路由的 `baseURL`、host 落在回环或私有网段（`127.0.0.0/8`、`::1`、`10/8`、`172.16/12`、`192.168/16` 等）、且该路由**没有 `apiKeyEnv` 凭据引用**。认不准的路由仍按云端计入——回环上的云套餐反代（如 modlens，带 `apiKeyEnv`）照常统计，少算真实用量比多算本地更糟 |
+| `usageExcludeProviders` | `[]` | 额外按路由 id 排除出用量统计（本地服务带了 dummy `apiKeyEnv`、自动判定认不出时用）。只作用于用量聚合与自动 `window:` 源判定，**不删已有索引**，改回即可恢复 |
 | `minIntervalMs` | `1200` | 出站最小间隔（毫秒），全局节流 |
 | `timeoutMs` | `15000` | 单次上游请求超时（毫秒，下限 1000） |
 
@@ -568,8 +574,8 @@ Key 引用名可在 `sources` 条目里用 `bearerRef` / `cookieRef` 覆盖。
 
 ```bash
 npm run check                      # 下面七步一次跑完
-node test/host.mjs                 # 1097 项，离线
-node test/client.mjs               # 1440 项，假 React/DOM/fetch
+node test/host.mjs                 # 1124 项，离线
+node test/client.mjs               # 1472 项，假 React/DOM/fetch
 node test/guards.mjs               # 727 项，门禁自身的行为矩阵（应报 / 应放行）
 node scripts/check-manifest.mjs    # 清单自检（安装性、出站主机、许可证、零依赖）
 node scripts/check-docs.mjs        # README 的可核实声明必须与代码一致
@@ -577,7 +583,7 @@ node scripts/check-refs.mjs        # 活文档里不得出现「文件:行号」
 node scripts/check-submission.mjs  # 插件目录站投稿条目的自检
 ```
 
-`check-docs` 不是装饰：它把「DEFAULTS 26 个键、配置表 27 行、8 个数据源、声明 8 个出站主机、测试 1097/1440 项 + guards 727 项」这些写在 README
+`check-docs` 不是装饰：它把「DEFAULTS 28 个键、配置表 29 行、8 个数据源、声明 8 个出站主机、测试 1124/1472 项 + guards 727 项」这些写在 README
 里的数字拿去和代码与实跑结果对，**数字漂了就 CI 红**（已用反向用例验证它真的会失败）。
 
 测试跨平台（临时目录取 `os.tmpdir()`，不依赖真实 `~/.dsh`），CI 跑 node 20/22 × ubuntu/windows/macos，

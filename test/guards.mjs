@@ -875,7 +875,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
     ok('009 DEFAULTS：usageScanFallback 默认开、usageScanPath 指向会话根目录',
       __internals.DEFAULTS.usageScanFallback === true && __internals.DEFAULTS.usageScanPath === '$DSH_HOME/sessions')
     const snapStart = indexSrc.indexOf('function buildUsageSnapshot')
-    const snapEnd = indexSrc.indexOf('function buildUsageSnapshot') + 4000
+    const snapEnd = indexSrc.indexOf('function buildUsageSnapshot') + 7000
     const snapRegion = snapStart > 0 ? indexSrc.slice(snapStart, snapEnd) : ''
     ok('009 buildUsageSnapshot 先同步读盘（重启后首请求就有数）',
       snapRegion.includes('ensureUsageIndexLoaded(config)'))
@@ -1033,11 +1033,11 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   // 015 再补 4 个分项/按模型键（→ 151）；016 再补 2 个按类比值键（→ 153）；
   // 017 把分项行换成卡片并加按日提示（2 个新键 + 改 1 个标题 → 155）；019 加 4 → 159；022 再加 2 个估算键 → 161；
   // 023 删 Hint/Share/Note 三键 → 158；024 删六个口径脚注键 → 152；025 加夜间折扣说明键 → 153。
-  ok('011 i18n：COPY 键数跟着契约走（现 zh / en 各 153；011 本身不加键）',
-    zhKeys011.length === 153 && enKeys011.length === 153)
+  ok('011 i18n：COPY 键数跟着契约走（现 zh / en 各 154；011 本身不加键）',
+    zhKeys011.length === 154 && enKeys011.length === 154)
 
   // 8) 越界面：011 是纯客户端展示，宿主配置与出站主机都不许动。
-  ok('011 配置键没有扩表（现 26 个键，均属后续功能）', Object.keys(__internals.DEFAULTS).length === 26)
+  ok('011 配置键没有扩表（现 28 个键，030 加 usageExcludeLocal / usageExcludeProviders）', Object.keys(__internals.DEFAULTS).length === 28)
   ok('011 出站主机没有被这份功能扩表（仍 8 条 https）',
     __internals.DECLARED_HOSTS.length === 8 && __internals.DECLARED_HOSTS.every(host => host.startsWith('https://')))
 
@@ -1107,8 +1107,8 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   const enKeys012 = keysOf012(enBlock012?.[1] ?? '')
   // 012 新增 4 键（占比模板/命中率模板/命中率标签/公式脚注）→ 138；014 再补 9 个换算键 → 147；
   // 015 再补 4 个分项/按模型键 → 151；016 → 153；017 → 155；019 → 159；022 → 161；023 删三键 → 158；024 删六键 → 152；025 → 153。
-  ok('012 i18n：COPY 现在 zh / en 各 153 键（012/014/015/016/017/019/022/023/024/025 的键都在里面）',
-    zhKeys012.length === 153 && enKeys012.length === 153)
+  ok('012 i18n：COPY 现在 zh / en 各 154 键（012/014/015/016/017/019/022/023/024/025 的键都在里面）',
+    zhKeys012.length === 154 && enKeys012.length === 154)
   ok('012 i18n：四类分项键在 zh / en 都存在',
     ['usageSplitInput', 'usageSplitOutput', 'usageSplitCacheRead', 'usageSplitCacheWrite']
       .every(key => zhKeys012.includes(key) && enKeys012.includes(key)))
@@ -1166,7 +1166,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
       && changelog012.includes('缓存命中'))
 
   // 7) 越界面：012 仍是纯客户端展示，配置键与出站主机都不许动。
-  ok('012 配置键没有扩表（现 26 个键，均属后续功能）', Object.keys(__internals.DEFAULTS).length === 26)
+  ok('012 配置键没有扩表（现 28 个键，030 加 usageExcludeLocal / usageExcludeProviders）', Object.keys(__internals.DEFAULTS).length === 28)
   ok('012 出站主机没有被这份功能扩表（仍 8 条 https）',
     __internals.DECLARED_HOSTS.length === 8
       && __internals.DECLARED_HOSTS.every(host => host.startsWith('https://')))
@@ -1343,7 +1343,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
     () => assertUsageIndexShape(blankModel), /lastModel 不是非空字符串/)
 
   // 5) 越界面：013 不改配置键、不加出站主机。
-  ok('013 配置键没有扩表（现 26 个键，均属后续功能）', Object.keys(__internals.DEFAULTS).length === 26)
+  ok('013 配置键没有扩表（现 28 个键，030 加 usageExcludeLocal / usageExcludeProviders）', Object.keys(__internals.DEFAULTS).length === 28)
   ok('013 出站主机没有被这份功能扩表（仍 8 条 https）',
     __internals.DECLARED_HOSTS.length === 8
       && __internals.DECLARED_HOSTS.every(host => host.startsWith('https://')))
@@ -1459,7 +1459,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
     /.tpq-usage-credits\{[^}]*border/.test(src) && /\.tpq-usage-credits-ratio\{[^}]*tabular-nums/.test(src))
 
   // 9) 越界面：014 不加配置键、不加出站主机、不引第三方依赖。
-  ok('014 配置键没有扩表（现 26 个键，均属后续功能）', Object.keys(__internals.DEFAULTS).length === 26)
+  ok('014 配置键没有扩表（现 28 个键，030 加 usageExcludeLocal / usageExcludeProviders）', Object.keys(__internals.DEFAULTS).length === 28)
   ok('014 出站主机没有被这份功能扩表（仍 8 条 https）',
     __internals.DECLARED_HOSTS.length === 8
       && __internals.DECLARED_HOSTS.every(host => host.startsWith('https://')))
@@ -1553,8 +1553,8 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   const keysOf015 = text => [...text.matchAll(/^ {8}([A-Za-z]\w*):/gm)].map(match => match[1])
   const zhKeys015 = keysOf015(zhBlock015?.[1] ?? '')
   const enKeys015 = keysOf015(enBlock015?.[1] ?? '')
-  ok('015 i18n：COPY 键数 zh / en 各 153（147 + 4 + 016 的 2 + 017 的 2 + 019 的 4 + 022 的 2 - 023 删 3 - 024 删 6 + 025 加 1）',
-    zhKeys015.length === 153 && enKeys015.length === 153)
+  ok('015 i18n：COPY 键数 zh / en 各 154（147 + 4 + 016 的 2 + 017 的 2 + 019 的 4 + 022 的 2 - 023 删 3 - 024 删 6 + 025 加 1）',
+    zhKeys015.length === 154 && enKeys015.length === 154)
   const classKeys015 = ['usageCreditsClasses', 'usageCreditsClassUncached', 'usageCreditsModelsTitle']
   ok('015 i18n：3 个新键中英都在（024 删掉 ModelsNote）', classKeys015.every(key => zhKeys015.includes(key) && enKeys015.includes(key)))
   const zhLines015 = (zhBlock015?.[1] ?? '').split('\n')
@@ -1580,7 +1580,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
       && !src.includes('.tpq-usage-credits-models-note'))
 
   // 5) 越界面：015 不加配置键、不加出站主机。
-  ok('015 配置键没有扩表（现 26 个键，均属后续功能）', Object.keys(__internals.DEFAULTS).length === 26)
+  ok('015 配置键没有扩表（现 28 个键，030 加 usageExcludeLocal / usageExcludeProviders）', Object.keys(__internals.DEFAULTS).length === 28)
   ok('015 出站主机没有被这份功能扩表（仍 8 条 https）',
     __internals.DECLARED_HOSTS.length === 8
       && __internals.DECLARED_HOSTS.every(host => host.startsWith('https://')))
@@ -1674,8 +1674,8 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   const keysOf016 = text => [...text.matchAll(/^ {8}([A-Za-z]\w*):/gm)].map(match => match[1])
   const zhKeys016 = keysOf016(zhBlock016?.[1] ?? '')
   const enKeys016 = keysOf016(enBlock016?.[1] ?? '')
-  ok('016 i18n：COPY 现在 zh / en 各 153 键（015 的 151 + 2 + 017 的 2 + 019 的 4 + 022 的 2 - 023 的 3 - 024 的 6 + 025 的 1）',
-    zhKeys016.length === 153 && enKeys016.length === 153)
+  ok('016 i18n：COPY 现在 zh / en 各 154 键（015 的 151 + 2 + 017 的 2 + 019 的 4 + 022 的 2 - 023 的 3 - 024 的 6 + 025 的 1）',
+    zhKeys016.length === 154 && enKeys016.length === 154)
   const classKeys016 = ['usageCreditsModelClasses', 'usageCreditsModelClassWrite']
   ok('016 i18n：两个新键中英都在', classKeys016.every(key => zhKeys016.includes(key) && enKeys016.includes(key)))
   const zhLines016 = (zhBlock016?.[1] ?? '').split('\n')
@@ -1701,7 +1701,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
       && /\.tpq-usage-credits-model-classes\{[^}]*--dsw-alias-label-tertiary/.test(src16)
       && /\.tpq-usage-credits-model-classes\{[^}]*tabular-nums/.test(src16))
 
-  ok('016 配置键没有扩表（现 26 个键，均属后续功能）', Object.keys(__internals.DEFAULTS).length === 26)
+  ok('016 配置键没有扩表（现 28 个键，030 加 usageExcludeLocal / usageExcludeProviders）', Object.keys(__internals.DEFAULTS).length === 28)
   ok('016 出站主机没有被这份功能扩表（仍 8 条 https）',
     __internals.DECLARED_HOSTS.length === 8
       && __internals.DECLARED_HOSTS.every(host => host.startsWith('https://')))
@@ -1729,7 +1729,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
 
     // 1) 配置面：只多一个落盘路径键，出站主机与路由都不许扩。
     ok('017 配置：新增 creditsDailyPath 且键数为 26',
-      Object.keys(__internals.DEFAULTS).length === 26
+      Object.keys(__internals.DEFAULTS).length === 28
         && __internals.DEFAULTS.creditsDailyPath === '$DSH_HOME/token-plan-quota.credits-daily.json')
     ok('017 出站主机没有被这份功能扩表（仍 8 条 https）',
       __internals.DECLARED_HOSTS.length === 8
@@ -1837,8 +1837,8 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
     const keysOf017 = text => [...text.matchAll(/^ {8}([A-Za-z]\w*):/gm)].map(match => match[1])
     const zhKeys017 = keysOf017(zhBlock017?.[1] ?? '')
     const enKeys017 = keysOf017(enBlock017?.[1] ?? '')
-    ok('017 i18n：COPY 现在 zh / en 各 153 键（017 的 155 + 019 的 4 + 022 的 2 - 023 的 3 - 024 的 6 + 025 的 1）',
-      zhKeys017.length === 153 && enKeys017.length === 153)
+    ok('017 i18n：COPY 现在 zh / en 各 154 键（017 的 155 + 019 的 4 + 022 的 2 - 023 的 3 - 024 的 6 + 025 的 1）',
+      zhKeys017.length === 154 && enKeys017.length === 154)
     ok('017 i18n：标题/单位/按日提示三个键中英都在',
       ['usageCreditsClasses', 'usageCreditsClassesUnit', 'usageCreditsDaily']
         .every(key => zhKeys017.includes(key) && enKeys017.includes(key)))
@@ -1993,8 +1993,8 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   const keysOf19 = text => [...text.matchAll(/^ {8}([A-Za-z]\w*):/gm)].map(match => match[1])
   const zhKeys19 = keysOf19(zhBlock19?.[1] ?? '')
   const enKeys19 = keysOf19(enBlock19?.[1] ?? '')
-  ok('019 i18n：COPY 键数 zh / en 各 153（017 的 155 + 019 的 4 + 022 的 2 - 023 的 3 - 024 的 6 + 025 的 1）',
-    zhKeys19.length === 153 && enKeys19.length === 153)
+  ok('019 i18n：COPY 键数 zh / en 各 154（017 的 155 + 019 的 4 + 022 的 2 - 023 的 3 - 024 的 6 + 025 的 1）',
+    zhKeys19.length === 154 && enKeys19.length === 154)
   const pickKeys19 = ['usageCreditsModelPickTitle', 'usageCreditsModelPickCard']
   ok('019 i18n：标题与卡片两个键中英都在（023 后收敛为三键）',
     pickKeys19.every(key => zhKeys19.includes(key) && enKeys19.includes(key)))
@@ -2121,8 +2121,8 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   const zhBlock22 = /const COPY = \{\n      zh: \{([\s\S]*?)\n      \},/.exec(src22c)
   const enBlock22 = /\n      en: \{([\s\S]*?)\n      \},/.exec(src22c)
   const keysOf22 = text => [...text.matchAll(/^ {8}([A-Za-z]\w*):/gm)].map(match => match[1])
-  ok('022 i18n：COPY 键数 zh / en 各 153（023 删 hint/share/note，024 删六个口径脚注键，025 加夜间折扣说明）',
-    keysOf22(zhBlock22?.[1] ?? '').length === 153 && keysOf22(enBlock22?.[1] ?? '').length === 153)
+  ok('022 i18n：COPY 键数 zh / en 各 154（023 删 hint/share/note，024 删六个口径脚注键，025 加夜间折扣说明）',
+    keysOf22(zhBlock22?.[1] ?? '').length === 154 && keysOf22(enBlock22?.[1] ?? '').length === 154)
 
   const readme22 = readFileSync(join(ROOT, 'README.md'), 'utf8')
   const readmeEn22 = readFileSync(join(ROOT, 'README.en.md'), 'utf8')
@@ -2172,7 +2172,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
     readme23.includes('如果只用单个模型') && readmeEn23.includes('If you used a single model')
       && /## \[Unreleased\]/.test(changelog23) && changelog23.includes('023'))
   ok('023 没有新增配置键 / 出站主机 / 依赖',
-    Object.keys(__internals.DEFAULTS).length === 26
+    Object.keys(__internals.DEFAULTS).length === 28
       && __internals.DECLARED_HOSTS.length === 8
       && !JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).dependencies)
 }
@@ -2197,8 +2197,8 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   const zhBlock24 = /const COPY = \{\n      zh: \{([\s\S]*?)\n      \},/.exec(src24)
   const enBlock24 = /\n      en: \{([\s\S]*?)\n      \},/.exec(src24)
   const keysOf24 = text => [...text.matchAll(/^ {8}([A-Za-z]\w*):/gm)].map(match => match[1])
-  ok('024 i18n：COPY 键数 zh / en 各 153（023 的 158 - 024 的 6 + 025 的 1）',
-    keysOf24(zhBlock24?.[1] ?? '').length === 153 && keysOf24(enBlock24?.[1] ?? '').length === 153)
+  ok('024 i18n：COPY 键数 zh / en 各 154（023 的 158 - 024 的 6 + 025 的 1）',
+    keysOf24(zhBlock24?.[1] ?? '').length === 154 && keysOf24(enBlock24?.[1] ?? '').length === 154)
   ok('024 规格目录四件齐全',
     ['spec.md', 'plan.md', 'tasks.md', 'INTERFACE.md']
       .every(name => existsSync(join(ROOT, 'specs', '024-drop-explanatory-notes', name))))
@@ -2209,7 +2209,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
     readme24.includes('024') && readmeEn24.includes('024')
       && /## \[Unreleased\]/.test(changelog24) && changelog24.includes('024'))
   ok('024 没有新增配置键 / 出站主机 / 依赖',
-    Object.keys(__internals.DEFAULTS).length === 26
+    Object.keys(__internals.DEFAULTS).length === 28
       && __internals.DECLARED_HOSTS.length === 8
       && !JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).dependencies)
 }
@@ -2227,7 +2227,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   ok('025 CSS：夜间折扣说明一行弱化色、11px、可断行',
     /\.tpq-usage-single-model-note\{[^}]*font-size:11px[^}]*--dsw-alias-label-tertiary[^}]*overflow-wrap:anywhere/.test(src25))
   ok('025 没有新增配置键 / 出站主机 / 依赖',
-    Object.keys(__internals.DEFAULTS).length === 26
+    Object.keys(__internals.DEFAULTS).length === 28
       && __internals.DECLARED_HOSTS.length === 8
       && !JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).dependencies)
   ok('025 规格目录四件齐全',
@@ -2258,7 +2258,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
     src26.includes('const estimate = usageModelEstimateOf(selected.item)')
       && src26.includes('estimate !== null ? estimate.classes : selected.capacity.classes'))
   ok('026 没有新增配置键 / 出站主机 / 依赖',
-    Object.keys(__internals.DEFAULTS).length === 26
+    Object.keys(__internals.DEFAULTS).length === 28
       && __internals.DECLARED_HOSTS.length === 8
       && !JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).dependencies)
   const readme26 = readFileSync(join(ROOT, 'README.md'), 'utf8')
@@ -2289,7 +2289,7 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   ok('027 渲染条件与位置原样（仍只在 estimate 口径）',
     /estimate !== null \? React\.createElement\("p", \{\s*key: "night",\s*className: "tpq-usage-single-model-note",\s*\}, copy\.usageSingleModelNightNote\)/.test(src27))
   ok('027 没有新增配置键 / 出站主机 / 依赖',
-    Object.keys(__internals.DEFAULTS).length === 26
+    Object.keys(__internals.DEFAULTS).length === 28
       && __internals.DECLARED_HOSTS.length === 8
       && !JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).dependencies)
   const readme27 = readFileSync(join(ROOT, 'README.md'), 'utf8')

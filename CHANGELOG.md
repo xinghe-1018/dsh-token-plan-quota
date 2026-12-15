@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-15
+
+### Tests
+
+- **折算卡模型选型补回归：只出云端模型（030，无行为变化）**：`/usage-credits` 的 `ratio.models`（「如果只用单个模型」的选型 chips 与「每个模型各自的比值」）此前没有直接测试钉住。本版补上：用排除本机模型后的快照调 `composeCreditsToken`，断言 `ratio.models` 与快照同序同 id、不含 `strata-local`，且本机 tokens 不进 local 总量；README 的断言数随之从 1124 更新为 1128。行为本身在 0.6.3 的 030 修复里已经生效，这里只是把链路固定下来。
+
 ## [0.6.3] - 2026-12-08
 
 ### Fixed
@@ -1313,6 +1319,7 @@ All notable changes to this project are documented here. The format follows
 > 注：本仓库的公开历史始于 0.2.0（根提交即 `feat: dsh-token-plan-quota v0.2`），
 > 0.1.0 没有对应提交，因此**不打 `v0.1.0` tag**——留一个指向不存在的 tag 的链接就是假链接。
 
+[0.6.4]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.0...v0.6.1

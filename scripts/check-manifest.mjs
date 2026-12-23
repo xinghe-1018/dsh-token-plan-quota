@@ -24,8 +24,10 @@ if (!Array.isArray(pkg?.dshhub?.permissions?.network) || pkg.dshhub.permissions.
     if (!/^https:\/\//.test(host)) problems.push(`permissions.network 有条目不是 https:// 形式：${host}`)
   }
 }
-if (pkg.license !== 'MIT') problems.push(`license 应为 MIT，当前 ${JSON.stringify(pkg.license)}`)
+const LICENSE_HEADER = 'MIT + NO CLAUDE License (MITNC-1.0)'
+if (pkg.license !== 'SEE LICENSE IN LICENSE') problems.push(`license 应为 SEE LICENSE IN LICENSE，当前 ${JSON.stringify(pkg.license)}`)
 if (!existsSync(join(root, 'LICENSE'))) problems.push('仓库缺 LICENSE 文件')
+else if (!readFileSync(join(root, 'LICENSE'), 'utf8').startsWith(LICENSE_HEADER)) problems.push(`LICENSE 不是 MITNC-1.0 文本（应以 ${JSON.stringify(LICENSE_HEADER)} 开头）`)
 if (pkg.dependencies !== undefined && Object.keys(pkg.dependencies).length > 0) {
   problems.push(`本插件承诺零运行时依赖，但 dependencies 非空：${Object.keys(pkg.dependencies).join(', ')}`)
 }

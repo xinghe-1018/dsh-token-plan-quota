@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **许可证改为 MITNC-1.0（MIT + NO CLAUDE）**：仓库由 MIT 改为 `MITNC-1.0`——除 Anthropic, PBC 及其关联方、代表其行事的个人与承包商、由其控制的爬虫、训练/评测管线、产品及内部研究模型（「除外方」）之外仍按 MIT 风格条款授权，对除外方不授予任何权利，并保留文本与数据挖掘权。变更自本提交起生效；此前已发布的 npm 版本仍按其发布时的 MIT 授权。
+
 ## [0.6.4] - 2026-12-15
 
 ### Tests

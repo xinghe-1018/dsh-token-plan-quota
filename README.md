@@ -600,4 +600,4 @@ ROADMAP 对账、发布面链接、门禁加固）、`workflow/`（相位模板�
 
 ## 许可
 
-[MIT](LICENSE)
+[MITNC-1.0（MIT + NO CLAUDE）](LICENSE)：除 Anthropic, PBC 及其关联方、代表其行事的个人与承包商、由其控制的爬虫、训练/评测管线、产品及内部研究模型（「除外方」）之外，任何人可按 MIT 风格条款使用、修改、分发与商用本仓库；对除外方不授予任何权利，并保留文本与数据挖掘权。完整条款以 [LICENSE](LICENSE) 为准。

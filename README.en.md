@@ -714,4 +714,4 @@ node 20/22 across ubuntu/windows/macos plus a "the published tarball loads" smok
 
 ## License
 
-[MIT](LICENSE)
+[MITNC-1.0 (MIT + NO CLAUDE)](LICENSE): MIT-style terms for everyone except Anthropic, PBC, its affiliates, personnel and contractors acting on its behalf, and its crawlers, training/evaluation pipelines, products, and internal research models (the "Excluded Parties"). No rights are granted to Excluded Parties, and text-and-data-mining rights are expressly reserved. The full terms are in [LICENSE](LICENSE).

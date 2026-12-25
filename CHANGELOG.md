@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-25
+
 ### Fixed
 
 - **`/probe` 的 console 源不再总是返回 `resolved is not defined`**：控制台源分支把探针凭据写成了只在 `applyAutoDetect` 作用域存在的变量，错误被外层 catch 成 200 JSON，排查时只看到一句莫名其妙的 ReferenceError。现在改用该分支自己的 `secProbe.secToken` 与显式覆盖值，并补 console probe 的回归用例。
@@ -1334,6 +1336,7 @@ All notable changes to this project are documented here. The format follows
 > 注：本仓库的公开历史始于 0.2.0（根提交即 `feat: dsh-token-plan-quota v0.2`），
 > 0.1.0 没有对应提交，因此**不打 `v0.1.0` tag**——留一个指向不存在的 tag 的链接就是假链接。
 
+[0.6.6]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.2...v0.6.3

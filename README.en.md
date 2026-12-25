@@ -389,13 +389,17 @@ conversation main area and keeps the sidebar; `Esc` or the `✕` in the title ro
 - **Sessions missing from the host list are recovered by scanning**: the host's session list occasionally omits a
   session (measured here: 2 of 217 session directories were missing from it, about 65M tokens that were never
   counted). At the end of each sync the plugin reads those logs straight from the `$DSH_HOME/sessions` layout:
-  highest-version log file only, a signature of file size plus mtime (skip when unchanged), at most 64 MB per round
-  (the rest continues next round), and forked sessions are truncated at the inherited-prefix marker so the parent's
-  calls are not counted twice. The count of recovered sessions is stated in the screen footnote.
+  highest-version log file only, a signature of file size plus mtime (skip when unchanged), at most 64 MB per round;
+  when a round hits that budget and did recover sessions, the next round starts immediately instead of waiting for the
+  5-minute timer. In regular rounds the directory walk only runs on the first sync, every 6 hours, or while the previous
+  round still had a backlog; if the host list itself fails, the directory walk still runs every round. Forked sessions
+  are truncated at the inherited-prefix marker so the parent's calls are not counted twice. The count of recovered
+  sessions is stated in the screen footnote.
 
 The index is persisted at `$DSH_HOME/token-plan-quota.usage-index.json` and holds counters plus `provider/model`
 identifiers only - **no message text, no request headers, no file paths**. A corrupt file is backed up as
 `.bad-<milliseconds>` and rebuilt rather than losing the whole chart.
+The index advances `updatedAt` and is written only when something actually changed (including a trim); an unchanged sync does not rewrite the file.
 ## Configuration
 
 Main config lives in `~/.dsh/token-plan-quota.json` - the host re-reads it before every query, so **changes
@@ -631,10 +635,10 @@ it does not list a speed per provider; that data stays in the snapshot and via `
 | `GET /token-plan-quota/summary` | Snapshot (official sources honour the TTL; `?fresh=1` forces a refetch); includes the `detection` diagnostics block |
 | `POST /token-plan-quota/refresh` | Refetch official sources |
 | `POST /token-plan-quota/reset` | Clear this instance's measured totals (including window anchors) |
-| `GET /token-plan-quota/usage?range=today|7d|30d|90d` | Token usage aggregated per local day (per week when `days > 62`); a custom range uses `?days=N` (1..365, takes precedence over `range`). The `coverage` block also reports `scanned` / `rescued` / `scanFailed` / `scanDeferred`, where `rescued` is how many sessions this round recovered from the log directory |
+| `GET /token-plan-quota/usage?range=today|7d|30d|90d` | Token usage aggregated per local day (per week when `days > 62`); a custom range uses `?days=N` (1..365, takes precedence over `range`). The `coverage` block also reports `scanned` / `rescued` / `scanFailed` / `scanDeferred`, where `rescued` is how many sessions this round recovered from the log directory. Daily buckets omit their per-bucket `models` by default (the top-level `models` table is complete); add `?include=bucketModels` for the per-day breakdown |
 | `GET /token-plan-quota/usage?from=YYYY-MM-DD&to=YYYY-MM-DD` | Aggregation for an explicit start/end date (both inclusive), taking precedence over `days`/`range`; one end only, malformed, start after end or in the future → 400 `usage-bad-range`; span above `usageBackfillDays` → 400 `usage-range-too-long` (with `maxDays`) |
 | `GET /token-plan-quota/usage?month=YYYY-MM` | Aggregation for a **calendar month** (local time, the 1st to the last day, always daily buckets); the current month is clamped to today. Mixing `month` with `from`/`to` → 400 `usage-bad-range`; a malformed or future month → 400 `usage-bad-month` |
-| `GET /token-plan-quota/usage-official?days=N` (also `range=` / `from&to=` / `fresh=1`) | **Official account-level tokens** (Token Plan usage details). Same parameters and error codes as `/usage`; success returns 200 with `{range, granularity, totals, buckets, source, coverage}`, and when it cannot be fetched 200 with `{error:"official-unavailable", code, hint}` - `code` is a fixed enum (disabled / no credentials / login expired / timeout / upstream / unrecognised response / download link only) and `hint` is safe to display |
+| `GET /token-plan-quota/usage-official?days=N` (also `range=` / `from&to=` / `fresh=1`) | **Official account-level tokens** (Token Plan usage details). Same parameters and error codes as `/usage`; success returns 200 with `{range, granularity, totals, buckets, source, coverage}`, and when it cannot be fetched 200 with `{error:"official-unavailable", code, hint}` - `code` is a fixed enum (disabled / no credentials / login expired / timeout / upstream / unrecognised response / download link only) and `hint` is safe to display. Official results are cached per day: only missing dates are refetched and overlapping windows are reused (`coverage.fetchedChunks` / `reusedDays` / `cached` report this); `fresh=1` ignores the per-day cache and refetches the whole range; missing chunks use at most 2 concurrent requests and still honour the minimum interval |
 | `GET /token-plan-quota/probe?source=<id>` | Upstream field skeleton (for troubleshooting) |
 
 Same-origin requests only, and **keys are never returned**. On the model side there is the `token_plan_quota`
@@ -654,7 +658,7 @@ seconds waited and the effective policy - read from the persisted `llm/retry` ev
   `token_plan_quota` (`reset`) to restart the count.
 - **`reset` clears the monthly ledger and window anchors but not the usage index**: the screen reads history folded from session logs, and deleting it would be pointless (the logs are still there, the next sync folds them back).
 - Observation counters cover the current process lifetime; the day-by-day history lives in the usage index (the screen). Both cover **this instance only**.
-- The usage index backfills in the background: right after install you see partial history with a progress line at the top; one sync cycle (5 minutes) is enough for the full picture.
+- The usage index backfills in the background: right after install you see partial history with a progress line at the top; when a round exhausts its 64 MB budget but did recover sessions, the next round starts immediately rather than waiting for the 5-minute timer.
 - The fallback scan only sees logs under `usageScanPath` (default `$DSH_HOME/sessions`): once a log file is deleted or moved it cannot be recovered, and the 64 MB per-round budget means a large backlog takes several rounds - the `rescued` number in the footnote grows round by round.
 - Seat fallback: if the shell does not declare `conversation.input.left`, the chip docks to
   `conversation.input.dock`; on shells that expose no react-dom seed the panel falls back to inline CSS
@@ -684,7 +688,7 @@ see [`SECURITY.md`](https://github.com/xinghe-1018/dsh-token-plan-quota/blob/mai
 
 ```bash
 npm run check                       # all seven steps below
-node test/host.mjs                  # 1128 assertions, offline
+node test/host.mjs                  # 1159 assertions, offline
 node test/client.mjs                # 1472 assertions, fake React/DOM/fetch
 node test/guards.mjs                # 727 assertions: behaviour matrices of the gates themselves
 node scripts/check-manifest.mjs     # manifest self-check (installability, outbound hosts, license, zero deps)
@@ -694,7 +698,7 @@ node scripts/check-submission.mjs   # directory-submission entry self-check
 ```
 
 `check-docs` is not decoration: it takes the numbers written in these READMEs - "28 DEFAULTS keys, a 29-row
-config table, 8 sources, 8 declared outbound hosts, 1128/1472 tests plus 727 guards assertions" - and checks them against
+config table, 8 sources, 8 declared outbound hosts, 1159/1472 tests plus 727 guards assertions" - and checks them against
 the code and a real test run, so a drifting number turns CI red (verified with a deliberately broken copy that it does
 fail).
 

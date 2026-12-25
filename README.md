@@ -312,11 +312,13 @@ dsh plugin --profile web add ./dsh-token-plan-quota        # 本地目录
   在那之前打开统计屏只有一堆 0，得先发一句话把同步踢起来）。现在重启 DSH 后直接开屏就是上次的数字。
 - **会补扫宿主列表之外的会话**：宿主的会话列表偶尔漏掉个别会话（本机实测 217 个会话目录里有 2 个不在列表里，
   合计约 6,500 万 tokens（多数落在 9 月）一直没被算进去），所以同步末尾会按 `$DSH_HOME/sessions` 的目录结构直接读这些日志补进来：
-  只读**最高版本**的日志文件、按文件大小与修改时间做签名（没变就跳过）、每轮最多扫 64 MB（超了下一轮接着来），
-  fork 会话按日志里的继承标记截断，避免跟父会话重复计一次。补进来的会话数在屏上脚注里写明。
+  只读**最高版本**的日志文件、按文件大小与修改时间做签名（没变就跳过）、每轮最多扫 64 MB；单轮用完且本轮补到了会话时，
+  后台立刻接力下一轮（不等 5 分钟定时器）。常规轮次里宿主列表正常时不再遍历目录，只在启动首轮、每 6 小时或上一轮还有积压时补扫；
+  宿主列表失败时仍每轮直接扫目录。fork 会话按日志里的继承标记截断，避免跟父会话重复计一次。补进来的会话数在屏上脚注里写明。
 
 落盘索引在 `$DSH_HOME/token-plan-quota.usage-index.json`，只存计数与 `provider/model` 标识，
 **没有消息文本、请求头或文件路径**；文件坏了会备份成 `.bad-<毫秒>` 再重建，不让一份脏缓存顶掉整张图。
+索引只在内容真的变了（或有会话被修剪）时才推进 `updatedAt` 并落盘；一轮没有变化的同步不会重写这个文件。
 ## 配置
 
 主配置 `~/.dsh/token-plan-quota.json`——宿主每次查询前重读，**改完不用重启**（也可写在插件行 `config`，
@@ -526,10 +528,10 @@ Key 引用名可在 `sources` 条目里用 `bearerRef` / `cookieRef` 覆盖。
 | `GET /token-plan-quota/summary` | 快照（官方源吃 TTL；`?fresh=1` 强制回源）；含 `detection` 诊断块 |
 | `POST /token-plan-quota/refresh` | 官方源回源 |
 | `POST /token-plan-quota/reset` | 清零本实例实测统计（含窗口锚点） |
-| `GET /token-plan-quota/usage?range=today|7d|30d|90d` | 按本地日（`days > 62` 时按周）聚合的 token 用量；自定义天数用 `?days=N`（1..365，优先于 `range`）。响应里的 `coverage` 除会话统计外还有 `scanned` / `rescued` / `scanFailed` / `scanDeferred`：`rescued` 是本轮从日志目录补扫进来的会话数 |
+| `GET /token-plan-quota/usage?range=today|7d|30d|90d` | 按本地日（`days > 62` 时按周）聚合的 token 用量；自定义天数用 `?days=N`（1..365，优先于 `range`）。响应里的 `coverage` 除会话统计外还有 `scanned` / `rescued` / `scanFailed` / `scanDeferred`：`rescued` 是本轮从日志目录补扫进来的会话数。默认每个日桶不带 `models`（顶层 `models` 表仍完整）；要逐日模型拆分加 `?include=bucketModels` |
 | `GET /token-plan-quota/usage?from=YYYY-MM-DD&to=YYYY-MM-DD` | 按起止日期（两端都含）聚合，优先于 `days`/`range`；只给一端、格式非法、开始晚于结束或开始在未来 → 400 `usage-bad-range`；跨度超 `usageBackfillDays` → 400 `usage-range-too-long`（带 `maxDays`） |
 | `GET /token-plan-quota/usage?month=YYYY-MM` | 按**自然月**聚合（本地时区，1 号至月末，恒为日桶）；当前月结束日夹到今天。`month` 与 `from`/`to` 混用 → 400 `usage-bad-range`；格式非法或月份在未来 → 400 `usage-bad-month` |
-| `GET /token-plan-quota/usage-official?days=N`（也可 `range=` / `from&to=` / `fresh=1`） | **官方账号级 tokens**（Token Plan 用量明细）。参数语义与 `/usage` 完全一致、错误码相同；成功 200 带 `{range, granularity, totals, buckets, source, coverage}`，取不到时 200 + `{error:"official-unavailable", code, hint}`——`code` 是固定枚举（禁用 / 没凭据 / 登录过期 / 超时 / 上游 / 响应不认识 / 只给下载链接），`hint` 可直接展示 |
+| `GET /token-plan-quota/usage-official?days=N`（也可 `range=` / `from&to=` / `fresh=1`） | **官方账号级 tokens**（Token Plan 用量明细）。参数语义与 `/usage` 完全一致、错误码相同；成功 200 带 `{range, granularity, totals, buckets, source, coverage}`，取不到时 200 + `{error:"official-unavailable", code, hint}`——`code` 是固定枚举（禁用 / 没凭据 / 登录过期 / 超时 / 上游 / 响应不认识 / 只给下载链接），`hint` 可直接展示。官方结果按天缓存：只回源本次区间里缺的日期，重叠窗口直接复用（`coverage.fetchedChunks` / `reusedDays` / `cached` 如实交代）；`fresh=1` 忽略逐日缓存、整段回源；缺片回源最多 2 路并发，仍遵守最小请求间隔 |
 | `GET /token-plan-quota/probe?source=<id>` | 上游响应字段骨架（排查用） |
 
 只接受同源请求，**永不回传密钥**。模型侧有 `token_plan_quota` 工具（`status` / `refresh` / `reset` / `usage`，`usage` 可带 `days: 1..365`，或 `from` + `to`（`YYYY-MM-DD`，两端含，优先于 `days`），或 `month`（`YYYY-MM`，自然月））。
@@ -549,7 +551,7 @@ Key 引用名可在 `sources` 条目里用 `bearerRef` / `cookieRef` 覆盖。
   所以那几根 0 柱的意思是「索引里没有这天的记录」，不是「这天一次都没调用」。按月份查更早的月份同理：整月 0 桶只表示索引没覆盖到。
 - 补扫只认 `usageScanPath`（默认 `$DSH_HOME/sessions`）下的日志：日志文件被删掉或挪走之后就补不回来；
   单轮 64 MB 预算意味着缺的会话很多时补扫会跨几轮完成，脚注里的 `rescued` 随轮次增长。
-- 用量索引的首轮回填是后台跑的：刚装好时先看到的是部分历史，顶部会显示进度；最多等一个同步周期（5 分钟）就是全量。
+- 用量索引的首轮回填是后台跑的：刚装好时先看到的是部分历史，顶部会显示进度；单轮 64 MB 预算用完且本轮补到了会话时会立刻继续下一轮，不用等 5 分钟的定时器。
 - 座位退化：外壳没声明 `conversation.input.left` 时退到 `conversation.input.dock`；
   老外壳拿不到 react-dom 时面板退回内联 CSS 锚定，拖拽悬浮禁用。
 - Moonshot / OpenRouter 的字段名**尚未用真实 Key 核对**（只有官方文档 + 端点存在性背书）。
@@ -574,7 +576,7 @@ Key 引用名可在 `sources` 条目里用 `bearerRef` / `cookieRef` 覆盖。
 
 ```bash
 npm run check                      # 下面七步一次跑完
-node test/host.mjs                 # 1128 项，离线
+node test/host.mjs                 # 1159 项，离线
 node test/client.mjs               # 1472 项，假 React/DOM/fetch
 node test/guards.mjs               # 727 项，门禁自身的行为矩阵（应报 / 应放行）
 node scripts/check-manifest.mjs    # 清单自检（安装性、出站主机、许可证、零依赖）
@@ -583,7 +585,7 @@ node scripts/check-refs.mjs        # 活文档里不得出现「文件:行号」
 node scripts/check-submission.mjs  # 插件目录站投稿条目的自检
 ```
 
-`check-docs` 不是装饰：它把「DEFAULTS 28 个键、配置表 29 行、8 个数据源、声明 8 个出站主机、测试 1128/1472 项 + guards 727 项」这些写在 README
+`check-docs` 不是装饰：它把「DEFAULTS 28 个键、配置表 29 行、8 个数据源、声明 8 个出站主机、测试 1159/1472 项 + guards 727 项」这些写在 README
 里的数字拿去和代码与实跑结果对，**数字漂了就 CI 红**（已用反向用例验证它真的会失败）。
 
 测试跨平台（临时目录取 `os.tmpdir()`，不依赖真实 `~/.dsh`），CI 跑 node 20/22 × ubuntu/windows/macos，

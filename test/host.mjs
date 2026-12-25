@@ -41,7 +41,7 @@ const {
   loadUsageIndex, saveUsageIndex, trimUsageIndex, syncUsageIndex,
   decodeSessionLog, parseSessionEvents, fallbackCutOf, fallbackLogsOf, fallbackSignature,
   ensureUsageIndexLoaded, FALLBACK_SCAN_BUDGET,
-  buildUsageSnapshot, runUsageSync,
+  buildUsageSnapshot, runUsageSync, drainUsageSync,
   buildOfficialUsageSnapshot, buildCreditsTokenSnapshot, creditsCycleOf, creditsTokenRatioOf,
   creditsClassRatios, creditsModelRatios, modelsWithCapacity, creditsDailyCycleKey, creditsDailySnapshotOf, creditsDailyReusable,
   readCreditsDaily, writeCreditsDaily, resolveCreditsDaily, composeCreditsToken,
@@ -1929,6 +1929,12 @@ function recursiveKeys(value, out = []) {
   check('usage 路由：coverage.sessions', got.json.coverage.sessions, 1)
   check('usage 路由：7 个日桶', got.json.buckets.length, 7)
   check('usage 路由：refreshing 是布尔', typeof got.json.refreshing, 'boolean')
+  // 桶内 models 与顶层 models 重复，客户端只读顶层（柱状图只读 totals）。默认不发，省一半字节。
+  ok('usage 路由：默认不带桶内 models 明细', got.json.buckets.every(bucket => !('models' in bucket)))
+  ok('usage 路由：顶层 models 仍在', Array.isArray(got.json.models) && got.json.models.length > 0)
+  const withBucketModels = await callUsageRoute(route, '/token-plan-quota/usage?days=7&include=bucketModels')
+  ok('usage 路由：include=bucketModels 显式要回桶内明细', withBucketModels.json.buckets.every(bucket => bucket.models !== null && typeof bucket.models === 'object'))
+  check('usage 路由：带不带桶内明细 totals 不变', withBucketModels.json.totals, got.json.totals)
   ok('usage 路由：响应没有百分号', !got.raw.includes('%'))
   ok('usage 路由：响应没有消息文本 / 表头字段', !recursiveKeys(got.json).some(key => /^(text|messages?|headers?|cookies?|body|content|secret)$/i.test(key)))
   ok('usage 路由：响应没有落盘路径', !got.raw.includes('usage-index-route'))
@@ -2853,6 +2859,12 @@ function recursiveKeys(value, out = []) {
   // ---- 回环全链路 ----
   const seen = []
   let mode = 'ok'
+  let slowDelayMs = 0
+  let slowInFlight = 0
+  let slowMaxInFlight = 0
+  let telemetryAttempt = 0
+  let failSecondTelemetry = false
+  const telemetryStarts = []
   const seriesOf = (reqDTO) => {
     const start = Number(reqDTO.startTime)
     const step = Number(reqDTO.step) * 1000
@@ -2902,8 +2914,32 @@ function recursiveKeys(value, out = []) {
         res.end(JSON.stringify({ code: '200', successResponse: true, data: { dataDownloadUrl: 'https://oss.example/x.json' } }))
         return
       }
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ code: '200', successResponse: true, data: { originData: seriesOf(reqDTO) } }))
+      if (String(params.Api ?? '').endsWith('/usage')) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ code: '200', successResponse: true, data: { DataV2: { data: { success: true, data: { monthlyPlanUsage: { total: 100, used: 25 }, weeklyPlanUsage: { total: 20, used: 5 } } } } } }))
+        return
+      }
+      telemetryAttempt += 1
+      telemetryStarts.push(Date.now())
+      if (failSecondTelemetry && telemetryAttempt === 2) {
+        res.writeHead(500)
+        res.end('boom')
+        return
+      }
+      const respondTelemetry = () => {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ code: '200', successResponse: true, data: { originData: seriesOf(reqDTO) } }))
+      }
+      if (slowDelayMs > 0) {
+        slowInFlight += 1
+        slowMaxInFlight = Math.max(slowMaxInFlight, slowInFlight)
+        setTimeout(() => {
+          slowInFlight -= 1
+          respondTelemetry()
+        }, slowDelayMs)
+        return
+      }
+      respondTelemetry()
     })
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -2940,6 +2976,73 @@ function recursiveKeys(value, out = []) {
     check('008 缓存：同区间第二次不打网络', [again.coverage.cached, seen.length], [true, 1])
     const refreshed = await buildOfficialUsageSnapshot(loopConfig, ctxStub, { from: '2026-10-01', to: '2026-10-03' }, { fresh: true })
     check('008 缓存：fresh 强制回源', [refreshed.coverage.cached, seen.length], [false, 2])
+
+    // 逐日缓存：先 10-01..03 已在整段 + 逐日缓存里；换个重叠窗口只回源缺的天。
+    const overlap = await ask({ from: '2026-10-03', to: '2026-10-05' })
+    check('008 逐日缓存：重叠窗口只回源缺日', [overlap.coverage.cached, overlap.coverage.fetchedChunks, overlap.coverage.reusedDays, seen.length], [false, 1, 1, 3])
+    check('008 逐日缓存：回源请求从缺的第一天起', [seen[2]?.reqDTO.startTime, seen[2]?.reqDTO.endTime], [new Date(2026, 9, 4).getTime(), new Date(2026, 9, 6).getTime()])
+    check('008 逐日缓存：命中天与回源天按日拼齐', [overlap.buckets.map(b => b.tokens), overlap.totals.tokens], [[0, 100, 0], 100])
+
+    // 全部天都在逐日缓存里、但整段 from|to 没有踩中：不发网，也不解析凭据。
+    const savedCookieForCache = process.env.BAILIAN_CONSOLE_COOKIE
+    delete process.env.BAILIAN_CONSOLE_COOKIE
+    let assembled
+    let assembledError
+    try { assembled = await ask({ from: '2026-10-01', to: '2026-10-02' }) } catch (error) { assembledError = error }
+    if (savedCookieForCache !== undefined) process.env.BAILIAN_CONSOLE_COOKIE = savedCookieForCache
+    ok('008 逐日缓存：全命中不读凭据也不抛错', assembledError === undefined && assembled?.totals?.tokens === 100, assembledError?.message)
+    check('008 逐日缓存：全命中的 coverage 如实说没回源', [assembled?.coverage?.cached, assembled?.coverage?.fetchedChunks, assembled?.coverage?.reusedDays, seen.length], [true, 0, 2, 3])
+    check('008 逐日缓存：全命中拼出同样两天的桶', assembled?.buckets?.map(b => b.tokens), [100, 0])
+
+    const freshDay = await buildOfficialUsageSnapshot(loopConfig, ctxStub, { from: '2026-10-01', to: '2026-10-02' }, { fresh: true })
+    check('008 逐日缓存：fresh 忽略逐日缓存整段回源', [freshDay.coverage.cached, freshDay.coverage.fetchedChunks, freshDay.coverage.reusedDays, seen.length], [false, 1, 0, 4])
+
+    // 有界并发：35 天 → 2 片；mock 上游每片停 120ms，最多应同时 2 路在飞。
+    officialCache.clear()
+    seen.length = 0
+    slowDelayMs = 120
+    slowInFlight = 0
+    slowMaxInFlight = 0
+    const concEarliest = officialEarliestDayKey({ now: Date.now(), monthsBack: 5 })
+    const [earliestY, earliestM, earliestD] = concEarliest.split('-').map(Number)
+    const concFrom = concEarliest
+    const concTo = dayKey(new Date(earliestY, earliestM - 1, earliestD + 34).getTime())
+    const concurrent = await ask({ from: concFrom, to: concTo })
+    slowDelayMs = 0
+    check('008 并发：35 天切 2 片且最多 2 路在飞', [concurrent.coverage.chunks, concurrent.coverage.fetchedChunks, slowMaxInFlight], [2, 2, 2])
+    check('008 并发：按时间拼满 35 天且每片首日各记 100', [concurrent.buckets.length, concurrent.totals.tokens, concurrent.buckets[0].tokens, concurrent.buckets[30].tokens], [35, 200, 100, 100])
+    check('008 并发：两片都是从各自起点请求', seen.map(item => item.reqDTO.startTime).sort((a, b) => a - b),
+      [new Date(earliestY, earliestM - 1, earliestD).getTime(), new Date(earliestY, earliestM - 1, earliestD + 30).getTime()])
+
+    // 并发不能绕过最小请求间隔：3 片回源时，上一片完成得早也不能和下一片同时发出去。
+    officialCache.clear()
+    seen.length = 0
+    telemetryStarts.length = 0
+    slowDelayMs = 60
+    slowMaxInFlight = 0
+    const spacingConfig = { ...loopConfig, minIntervalMs: 120 }
+    const spacingTo = dayKey(new Date(earliestY, earliestM - 1, earliestD + 64).getTime())
+    const spaced = await buildOfficialUsageSnapshot(spacingConfig, ctxStub, { from: concFrom, to: spacingTo })
+    slowDelayMs = 0
+    const startGaps = telemetryStarts.slice(1).map((t, i) => t - telemetryStarts[i])
+    check('008 并发：3 片回源互不越过 minIntervalMs', [spaced.coverage.chunks, spaced.coverage.fetchedChunks, telemetryStarts.length, startGaps.length === 2 && startGaps.every(gap => gap >= 100)], [3, 3, 3, true])
+
+    // 失败原子性：2 片里第 2 片 500。第 1 片不能先写逐日缓存，重试必须两片都重来。
+    officialCache.clear()
+    seen.length = 0
+    telemetryAttempt = 0
+    failSecondTelemetry = true
+    const failedPartial = await ask({ from: concFrom, to: concTo })
+    failSecondTelemetry = false
+    check('008 逐日缓存：某一片失败整次报固定错误', [failedPartial.error, failedPartial.code], ['official-unavailable', 'official-upstream'])
+    const retrySeenBefore = seen.length
+    const retried = await ask({ from: concFrom, to: concTo })
+    check('008 逐日缓存：失败轮不留下半份逐日缓存，重试两片都重来', [retried.coverage.cached, retried.coverage.fetchedChunks, retried.coverage.reusedDays, seen.length - retrySeenBefore, retried.totals.tokens], [false, 2, 0, 2, 200])
+
+    officialCache.clear()
+    seen.length = 0
+    telemetryAttempt = 0
+    mode = 'ok'
 
     // 缓存按 from|to 命中，但 kind 属于**请求**：同一段日期先按自定义查、再按预设查，
     // 第二次命中的 range.kind 必须是 '3d' 而不是上次的 'custom'（否则屏上标题会写成自定义区间）。
@@ -3012,6 +3115,16 @@ function recursiveKeys(value, out = []) {
     check('008 工具：参数非法 → ok=false + 固定码', [toolBad.ok, toolBad.error], [false, 'usage-bad-range'])
     const toolClip = await tool.execute({ action: 'usage-official', days: 7 })
     check('008 工具：按 days 查询也走同一条链路', [toolClip.ok, toolClip.official?.range?.kind], [true, '7d'])
+
+    // 回归：console probe 曾把未定义的 resolved 传进 configlessTrim，被 catch 成 error=ReferenceError。
+    const probeCtx = makeRouteCtx(undefined)
+    apply(probeCtx.ctx, { sources: [loopSource], autoDetect: false, usageStats: false, minIntervalMs: 0, timeoutMs: 5000 })
+    const probeRoute = probeCtx.registered.find(item => item.path === '/token-plan-quota')
+    ok('008 probe：路由已注册', probeRoute !== undefined)
+    const probeId = loopSource.id ?? String(loopSource.url)
+    const probe = await callUsageRoute(probeRoute, '/token-plan-quota/probe?source=' + encodeURIComponent(probeId))
+    check('008 probe：console 分支成功返回 keys（不再 ReferenceError）', [probe.status, probe.json?.source, probe.json?.api, probe.json?.error], [200, probeId, 'usage', undefined])
+    ok('008 probe：结果有 keys 且不带凭据', Array.isArray(probe.json?.keys) && probe.json.keys.length > 0 && !probe.raw.includes('TICKET_CANARY') && !probe.raw.includes('SECTOKEN_CANARY'))
   } finally {
     if (realCookie === undefined) delete process.env.BAILIAN_CONSOLE_COOKIE
     else process.env.BAILIAN_CONSOLE_COOKIE = realCookie
@@ -4614,6 +4727,88 @@ function recursiveKeys(value, out = []) {
   __internals.resolveUsageLocalProviders(recordCfg, ctx)
   const card = buildInstanceCard(recordCfg)
   check('030 实例卡：跳过本机 provider 的账本行', [card.tokens, card.calls, card.items.map(item => item.provider)], [330, 1, ['qwen-token-plan-cn']])
+}
+
+// 031 低风险性能改动：无变化不写索引 / 兜底扫描低频 / 超预算连续回填
+{
+  const HAS_ZSTD_PERF = typeof zlib.zstdCompressSync === 'function' && typeof zlib.zstdDecompressSync === 'function'
+  if (HAS_ZSTD_PERF) {
+    const perfHome = join(TEST_HOME, 'usage-perf-home')
+    const perfRoot = join(perfHome, 'sessions')
+    rmSync(perfHome, { recursive: true, force: true })
+    mkdirSync(perfRoot, { recursive: true })
+    const writePerfLog = (root, id, events) => {
+      const dir = join(root, 'p', id)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'session.v4.jsonl.zstd'), zlib.zstdCompressSync(Buffer.from(events.map(event => JSON.stringify(event)).join('\n') + '\n', 'utf8')))
+    }
+    const perfEvents = [headerEvent(1, USAGE_NOW), usageEvent(2, USAGE_NOW, { inputTokens: 10, outputTokens: 2 })]
+    writePerfLog(perfRoot, 'perf-hidden', perfEvents)
+    const perfPersistence = makeFakePersistence({})
+    const perfCtx = { logger: { warn() {} }, get: name => (name === 'sessionPersistence' ? perfPersistence : undefined) }
+    const perfRow = { sources: [], usageIndexPath: join(perfHome, 'usage-index.json'), usageScanPath: perfRoot, usageStats: true }
+    const perfConfig = effectiveConfig(perfRow, perfCtx)
+
+    // a) 直接 syncUsageIndex：内容没变时 changed=false，updatedAt 不前移（即便 now 大了）。
+    const changedIndex = emptyUsageIndex()
+    const changedPersistence = makeFakePersistence({ 'listed-perf': { revision: 'rev-perf', events: perfEvents } })
+    const c1 = await syncUsageIndex({ persistence: changedPersistence, index: changedIndex, config: perfConfig, sessionsDir: perfRoot, now: USAGE_NOW })
+    const c2 = await syncUsageIndex({ persistence: changedPersistence, index: changedIndex, config: perfConfig, sessionsDir: perfRoot, now: USAGE_NOW + 3_600_000 })
+    check('031 changed：首轮有新增 changed=true', [c1.ok, c1.changed, c1.rescued], [true, true, 1])
+    check('031 changed：内容没变 changed=false 且 updatedAt 不动', [c2.changed, changedIndex.updatedAt], [false, c1.ok ? USAGE_NOW : -1])
+    const skippedIndex = emptyUsageIndex()
+    const c3 = await syncUsageIndex({ persistence: changedPersistence, index: skippedIndex, config: perfConfig, sessionsDir: perfRoot, now: USAGE_NOW, scanFallbackDue: false })
+    check('031 gate：显式 scanFallbackDue=false → 不扫描并说明 not-due', [c3.scanned, c3.rescued, c3.scanSkipped], [0, 0, 'not-due'])
+
+    // b) runUsageSync：首次落盘一次；等待防抖写盘完成后，无变化轮既不脏也不改写 updatedAt。
+    resetInstanceState()
+    __internals.hardResetUsage()
+    const s1 = await runUsageSync(perfCtx, perfConfig)
+    check('031 runUsageSync：首轮走兜底并标记有变化', [s1.ok, s1.scanned, s1.rescued, s1.changed], [true, 1, 1, true])
+    check('031 runUsageSync：首轮安排落盘', __internals.usageIndexDirty, true)
+    await new Promise(resolve => setTimeout(resolve, 2300))
+    check('031 runUsageSync：防抖落盘后 dirty=false', __internals.usageIndexDirty, false)
+    const stamp = __internals.usageIndex.updatedAt
+    const s2 = await runUsageSync(perfCtx, perfConfig)
+    check('031 runUsageSync：第二轮不扫、不折、不写', [s2.changed, s2.scanned, s2.scanSkipped, s2.rescued, __internals.usageIndex.updatedAt, __internals.usageIndexDirty], [false, 0, 'not-due', 0, stamp, false])
+
+    // c) persistence.list 抛错时即使没到兜底周期也必须扫（列表此时不可信）。
+    writePerfLog(perfRoot, 'perf-hidden-2', perfEvents)
+    const brokenCtx = {
+      logger: { warn() {} },
+      get(name) { return name === 'sessionPersistence' ? { async list() { throw new Error('list boom') } } : undefined },
+    }
+    const s3 = await runUsageSync(brokenCtx, perfConfig)
+    check('031 gate：list 失败时强制兜底救回新会话', [s3.ok, s3.rescued, __internals.usageIndex.sessions['perf-hidden-2'] !== undefined], [true, 1, true])
+    resetInstanceState()
+    __internals.hardResetUsage()
+
+    // d) drain：预算只够一份时连续轮到 all-deferred 清空；零进度立即停。
+    const drainHome = join(TEST_HOME, 'usage-drain-home')
+    const drainRoot = join(drainHome, 'sessions')
+    rmSync(drainHome, { recursive: true, force: true })
+    for (let i = 1; i <= 3; i += 1) writePerfLog(drainRoot, 'drain-' + i, perfEvents)
+    const drainConfig = effectiveConfig({ sources: [], usageIndexPath: join(drainHome, 'usage-index.json'), usageScanPath: drainRoot, usageStats: true }, perfCtx)
+    const drainLogs = fallbackLogsOf(drainRoot).logs
+    const perLogBudget = drainLogs[0].bytes
+    const drained = await drainUsageSync(perfCtx, drainConfig, { scanBudgetBytes: perLogBudget, maxRounds: 10 })
+    check('031 drain：3 份日志按每轮 1 份连续回填完', [drained.ok, drained.scanDeferred, drained.rescued, __internals.usageIndex.sessions && Object.keys(__internals.usageIndex.sessions).length], [true, 0, 1, 3])
+    check('031 drain：三轮的调用都进了索引', __internals.usageIndex.days[USAGE_DAY].calls, 3)
+    resetInstanceState()
+    __internals.hardResetUsage()
+
+    const zeroHome = join(TEST_HOME, 'usage-drain-zero-home')
+    const zeroRoot = join(zeroHome, 'sessions')
+    rmSync(zeroHome, { recursive: true, force: true })
+    for (let i = 1; i <= 2; i += 1) writePerfLog(zeroRoot, 'zero-' + i, perfEvents)
+    const zeroConfig = effectiveConfig({ sources: [], usageIndexPath: join(zeroHome, 'usage-index.json'), usageScanPath: zeroRoot, usageStats: true }, perfCtx)
+    const zeroDrained = await drainUsageSync(perfCtx, zeroConfig, { scanBudgetBytes: 0 })
+    check('031 drain：零进度立即停（不会无限重试同一预算）', [zeroDrained.ok, zeroDrained.rescued, zeroDrained.scanDeferred, Object.keys(__internals.usageIndex.sessions).length], [true, 0, 2, 0])
+    resetInstanceState()
+    __internals.hardResetUsage()
+  } else {
+    ok('031 性能改动：本机 Node 无 zstd（跳过）', true)
+  }
 }
 
 // 收尾，不留垃圾；Windows 上账本落盘可能还在收尾，给它几次重试。

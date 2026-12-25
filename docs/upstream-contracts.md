@@ -110,8 +110,8 @@
 | 7 | fork 会话有继承前缀 | 3 份日志 `header.isSeeded: true`；前缀结束标记是 `type === "session/end-seed"` 且 `data.inherited === true`（本机例：seq 6 / 622 / 2090） | 有该标记时 cut = 位置 + 1，`seq < cut` 跳过；`isSeeded` 不为真时 cut = 0。**缺这层会把父会话的历史再算一遍** |
 | 8 | 增量靠文件签名 | 日志只追加，没有可比的 revision | 签名 = `file:<bytes>:<mtimeMs 取整>` 写进 `index.sessions[id].revision`；签名没变直接跳过，不重复读 |
 | 9 | 文件可能变短（归档/被重写） | 变短意味着 `maxSeq < previous.lastSeq`，此时继续往后追加会漏一段 | 变短**不折**（保留旧条目）并计 `scanFailed`，等下次完整重扫 |
-| 10 | 全量解码很贵 | 132 份 / 195 MB / 334,571 事件 → 23,742 calls / 6,365,369,524 tokens，耗时 18.4 秒 | 每轮 64 MB 预算（`FALLBACK_SCAN_BUDGET`），超了记 `scanDeferred`、下一轮接着扫；逐文件 `setImmediate` 让出，不卡事件循环 |
-| 11 | 正常只扫几个 | 补集就是列表缺的那几个目录（本机 2 个，约 1.3 MB） | 候选 = 「不在宿主列表里」且「索引里没有成功条目或签名变了」，所以稳态每轮只碰这几个文件 |
+| 10 | 全量解码很贵 | 132 份 / 195 MB / 334,571 事件 → 23,742 calls / 6,365,369,524 tokens，耗时 18.4 秒 | 每轮 64 MB 预算（`FALLBACK_SCAN_BUDGET`），超了记 `scanDeferred`；若本轮 `rescued > 0`，宿主立即接力下一轮（`drainUsageSync`），不等 5 分钟定时器；预算用来让出事件循环，不是固定的等待节奏 |
+| 11 | 正常只扫几个 | 补集就是列表缺的那几个目录（本机 2 个，约 1.3 MB） | 常规列表正常时，目录兜底只在启动首轮、每 6 小时或上一轮还有未扫积压时执行（其余轮次 `scanSkipped: "not-due"`，不 stat 目录）；`list()` 失败时每轮强制扫。该扫的轮次里，候选 = 「不在宿主列表里」且「索引里没有成功条目或签名变了」，所以稳态只碰这几个文件 |
 | 12 | 口径 | 与读片完全相同：只认 `assistant/message` 的 `usage` 四字段，日界是本地日，`tokens = input + output + cacheRead + cacheWrite` | 屏上不区分来源，只在脚注写「另有 N 个会话不在宿主的会话列表里，已按日志目录补扫」（`coverage.rescued`）；本机实测这段历史共约 6,500 万 tokens，多数落在 9 月（10 月约 640 万） |
 
 **证据来源**：2026-11-13 在本机 `$DSH_HOME/sessions` 上全量实测（切帧解码脚本 + 与 `list()` 结果做补集对比），

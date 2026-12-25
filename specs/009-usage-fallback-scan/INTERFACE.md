@@ -37,7 +37,8 @@
 
 ### 1.6 `syncUsageIndex(deps)` 的扩展
 
-新 deps：`sessionsDir`（可选字符串）、`scanFallback`（默认 true）、`scanBudgetBytes`（默认 `FALLBACK_SCAN_BUDGET = 64 * 1024 * 1024`）。
+新 deps：`sessionsDir`（可选字符串）、`scanFallback`（默认 true）、`scanBudgetBytes`（默认 `FALLBACK_SCAN_BUDGET = 64 * 1024 * 1024`）、
+`scanFallbackDue`（默认 true；false 且本轮 persistence 列表正常时跳过目录遍历，结果记 `scanSkipped: "not-due"`；list 失败或缺 persistence 时仍扫）。
 
 - 顺序：persistence 折叠 →（`scanFallback && sessionsDir`）目录兜底。
 - 候选：目录 id **不在**本轮 persistence 列表、且（索引里没有它的成功条目 或 签名变了）。
@@ -48,7 +49,8 @@
 - 预算：本轮累计读取字节超过 `scanBudgetBytes` 即停，不再读后续文件，`scanDeferred` = 未处理的候选数。
 - 每处理一个文件 `await setImmediate` 让出主线程；单文件失败不中断整轮。
 - 返回值在原字段（`ok/skipped?/sessions/indexed/failed/unknownModel/skippedOld/durationMs`）后追加：
-  `scanned`（枚举到的日志数）、`rescued`（本轮折进的兜底会话数）、`scanFailed`、`scanDeferred`、`scanSkipped?`（`"no-zstd"` / `"no-dir"`）。
+  `scanned`（枚举到的日志数）、`rescued`（本轮折进的兜底会话数）、`scanFailed`、`scanDeferred`、`scanSkipped?`（`"no-zstd"` / `"no-dir"` / `"not-due"`）、
+  `changed`（布尔，索引内容或 `updatedAt` 是否变化：只有 changed 或首次索引才推进 `updatedAt`；宿主据此决定是否落盘）。
 
 ## 2. 宿主（`lib/index.js`）
 

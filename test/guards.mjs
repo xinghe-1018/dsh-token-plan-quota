@@ -607,7 +607,8 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
   // refreshing 语义（INTERFACE §2）：只表示同步在飞；「距上次同步过久」是另一个判据。
   // 合并回 || 的话，两次同步之间的 4/5 时间面板都在喊「正在同步…」，且请求反向踢同步。
   ok('用量统计段：refreshing 只来自在飞同步（不再或上「距上次同步 > 60s」）',
-    usageRegion.includes('const refreshing = usageSync !== null') && !usageRegion.includes('usageSync !== null ||'))
+    usageRegion.includes('const refreshing = usageSync !== null || usageDrain !== null')
+      && !/const refreshing =[^\n]*usageLastSyncAt/.test(usageRegion))
   ok('用量统计段：距上次同步过久只用来踢一轮同步',
     usageRegion.includes('now - usageLastSyncAt > 60_000'))
   // 500 兜底：usage 分支单独 try/catch 回固定串；其它 sub 仍保留 message（排查面）。

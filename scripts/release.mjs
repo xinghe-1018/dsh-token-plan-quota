@@ -119,7 +119,10 @@ function main() {
   }
 
   const previous = git('describe', '--tags', '--abbrev=0').replace(/^v/, '')
-  const today = new Date().toISOString().slice(0, 10)
+  // 按本地时区取日期：toISOString() 是 UTC，东八区凌晨发版会把日期写成前一天，
+  // 与 CHANGELOG 正文里当天的实测日期对不上。
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   console.log(`发布计划：${current} → ${target}（上一版 tag：v${previous}，日期 ${today}）`)
 
   // CHANGELOG：把 [Unreleased] 的正文搬进新版本节，上面留一个空的 [Unreleased]。

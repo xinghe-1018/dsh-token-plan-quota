@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-29
+
 ### Fixed
 
 - **单模型换算被漏表模型严重稀释（2026-12-29 实机）**：换算卡「如果只用单个模型 deepseek-v4.1-flash-1017」显示 18.10 亿 tokens，而官方 80000 Credits 的混合均值是 33.52 亿——账号实际用了 1214（5.76 亿）与 qwen4-max（2.54 亿），这两行不在 `MODEL_PRICE_PER_MTOKENS` 里：它们的 tokens 计入已用 Credits，却不计入估算的成本分子，导致每 Credit 价目成本被压低近半。补入 `deepseek-v4.1-flash-1214`（忙时 2 / 0.04 / 8，2026-12-29 官网忙时页核实）与 `qwen4-max`（10 / 0.5 / 30，页面无忙闲价差），`MODEL_PRICE_VERIFIED_AT` 更新为 `2026-12-29`；未知模型（如 qwen4-max-preview）仍不估算。按本机 12-01–12-29 用量，1017 估算回到约 60.8 亿；回归测试钉住三行混合下的 `estimate.tokens` 与分项和。
@@ -1341,6 +1343,7 @@ All notable changes to this project are documented here. The format follows
 > 注：本仓库的公开历史始于 0.2.0（根提交即 `feat: dsh-token-plan-quota v0.2`），
 > 0.1.0 没有对应提交，因此**不打 `v0.1.0` tag**——留一个指向不存在的 tag 的链接就是假链接。
 
+[0.6.7]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/xinghe-1018/dsh-token-plan-quota/compare/v0.6.3...v0.6.4

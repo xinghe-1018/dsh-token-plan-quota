@@ -228,6 +228,8 @@ dsh plugin --profile web add ./dsh-token-plan-quota        # 本地目录
   不进入套餐用量统计，也不自动挂 `window:<provider>` 实测卡；被排除的量以脚注写在统计屏底部
   （「另有 N 次本机 / 局域网模型的调用…未计入套餐用量」），索引本身仍保留全量，配置可逆。
   回环上的云套餐反代（带 `apiKeyEnv`，如 modlens）与认不准的路由一律照常计入。
+  路由 profile 从宿主 `settings` 服务读取：DSH 0.2.x 只有 `describe()`（返回 `[{ ns, value }]`，`llm-pi-ai` 的
+  `providers` 在 `value` 里），旧宿主只有 `get(ns)`——两种形状都读，否则拿不到 `baseURL` 会让本机排除静默失效。
 - 数据来自**宿主自己的会话事件**（`sessionPersistence`），离线折叠成按本地日的索引：首轮要扫一遍历史会话
   （本机实测：215 个会话、211 MB，解码加折叠 20 秒量级），之后每 5 分钟增量同步，数字最多晚 5 分钟。
   它和明细里的「本实例实测用量」不是一套：那一块是**窗口**（默认 7 天，从第一次调用起算），这一屏是**按日/按周的历史**。
@@ -279,14 +281,15 @@ dsh plugin --profile web add ./dsh-token-plan-quota        # 本地目录
   结果卡（`data-usage-credits-modelpick-card`）先给总值（`formatTokens(...)` + 单位 `tokens`），再按
   **输入 / 缓存命中 / 输出** 三格拆开；该类容量 > 0 时才追加第四格「缓存写入」，为 0 就不出现——不写 0。
   四格各自取整后相加等于总值。
-  有公开忙时单价的模型（qwen3.8-flash、deepseek-v4.1-flash-1017、deepseek-v4.1-flash）主数字用 022 的
+  有公开忙时单价的模型（qwen3.8-flash、deepseek-v4.1-flash-1017、deepseek-v4.1-flash-1214、deepseek-v4.1-flash、qwen4-max）主数字用 022 的
   「按官方价目估算」，卡片标签写作「按实测用量折算 tokens」（026 起；响应里的 `ratio.priceBasis` 标明口径、取价日
   与单位）；没有价目时回落 019 的占比折算 `capacity`，两套口径共用同一张卡、不混算。卡片与数字之外不再挂
   小字说明：口径写在本文与规格里。025 起模块内除 chips 与结果卡外，只保留一行夜间折扣说明
    `p.tpq-usage-single-model-note`（027 起逐字「按本账期实测用量折算；22:00–08:00 夜间折扣已体现在官方已用 Credits 中，不重复计入。」），
    仅走 022 `estimate` 口径时渲染。旧宿主没有 `capacity`、没有可算模型、或
   credits 未就绪时整块不渲染，不拿 0 顶替。
-- **按官方价目估算（022）**：有公开忙时单价的模型（qwen3.8-flash、deepseek-v4.1-flash-1017、deepseek-v4.1-flash）主数字改用「把本账期全部 Credits 都花在该模型上」的估算 tokens：先按官方单价算该行价目成本，再除以本账号实测的每 Credit 价目成本（响应里的 `ratio.priceBasis` 标明口径、取价日与单位）。夜间折扣已体现在官方已用 Credits 中，不再按折扣率上浮（027 起说明文字与标签同口径）；没有公开单价的模型不估算。无估算时逐字段回落 019，`capacity` 仍保留，两套口径并存——估算是参考，不是官方读数。026 起卡片标签写作「按实测用量折算 tokens」，数字口径未变。
+- **按官方价目估算（022）**：有公开忙时单价的模型（qwen3.8-flash、deepseek-v4.1-flash-1017、deepseek-v4.1-flash-1214、deepseek-v4.1-flash、qwen4-max）主数字改用「把本账期全部 Credits 都花在该模型上」的估算 tokens：先按官方单价算该行价目成本，再除以本账号实测的每 Credit 价目成本（响应里的 `ratio.priceBasis` 标明口径、取价日与单位）。夜间折扣已体现在官方已用 Credits 中，不再按折扣率上浮（027 起说明文字与标签同口径）；没有公开单价的模型不估算。无估算时逐字段回落 019，`capacity` 仍保留，两套口径并存——估算是参考，不是官方读数。026 起卡片标签写作「按实测用量折算 tokens」，数字口径未变。
+  2026-12-29 价目表补齐 `deepseek-v4.1-flash-1214`（忙时 2 / 0.04 / 8）与 `qwen4-max`（10 / 0.5 / 30），`priceBasis.verifiedAt` 随之更新。此前这两行漏表：它们被计入已用 Credits，却不在成本分子里，导致「只用 1017」的估算被稀释（本机 2026-12 账期 12-01–12-29 实测：补齐前显示 18.10 亿，而官方 80000 Credits 的混合均值是 33.52 亿）；补齐后按同一份本机用量算得约 60.8 亿，与其他设备未计入及夜间折扣相关的小部分差额属 022 已接受的估算误差。
 - 2D / 3D 共用**同一个线性比例函数**：3D 只是把同一根柱子画成 SVG 等轴投影的三面（顶 / 正 / 侧），
   固定角度、无透视、无近大远小，柱高与数值严格线性——换画法不会让柱子看起来比数据高。
 - **把鼠标放到任意一根柱上**就能看到该柱的明细：日期（周桶写作 `起 – 止`）与该桶 tokens 总量，
@@ -576,7 +579,7 @@ Key 引用名可在 `sources` 条目里用 `bearerRef` / `cookieRef` 覆盖。
 
 ```bash
 npm run check                      # 下面七步一次跑完
-node test/host.mjs                 # 1159 项，离线
+node test/host.mjs                 # 1171 项，离线
 node test/client.mjs               # 1472 项，假 React/DOM/fetch
 node test/guards.mjs               # 727 项，门禁自身的行为矩阵（应报 / 应放行）
 node scripts/check-manifest.mjs    # 清单自检（安装性、出站主机、许可证、零依赖）
@@ -585,7 +588,7 @@ node scripts/check-refs.mjs        # 活文档里不得出现「文件:行号」
 node scripts/check-submission.mjs  # 插件目录站投稿条目的自检
 ```
 
-`check-docs` 不是装饰：它把「DEFAULTS 28 个键、配置表 29 行、8 个数据源、声明 8 个出站主机、测试 1159/1472 项 + guards 727 项」这些写在 README
+`check-docs` 不是装饰：它把「DEFAULTS 28 个键、配置表 29 行、8 个数据源、声明 8 个出站主机、测试 1171/1472 项 + guards 727 项」这些写在 README
 里的数字拿去和代码与实跑结果对，**数字漂了就 CI 红**（已用反向用例验证它真的会失败）。
 
 测试跨平台（临时目录取 `os.tmpdir()`，不依赖真实 `~/.dsh`），CI 跑 node 20/22 × ubuntu/windows/macos，

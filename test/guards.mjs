@@ -2090,12 +2090,14 @@ for (const [label, unit] of [['点号串', 'a.'], ['连续 ![', '!['], ['连续 
  * 两套口径并存：capacity 不删，estimate 只出现在有公开价目、且行有 tokens 的模型上。 */
 {
   const src22 = readFileSync(join(ROOT, 'lib', 'index.js'), 'utf8')
-  ok('022 价目表：三个有公开忙时单价的模型都在',
+  ok('022 价目表：五个有公开单价的模型都在（含 1214 与 qwen4-max）',
     /'qwen3\.8-flash':\s*\{\s*input: 0\.8,\s*cacheRead: 0\.1,\s*output: 2\.7/.test(src22)
       && /'deepseek-v4\.1-flash-1017':\s*\{\s*input: 2,\s*cacheRead: 0\.04,\s*output: 8/.test(src22)
-      && /'deepseek-v4\.1-flash':\s*\{\s*input: 2,\s*cacheRead: 0\.04,\s*output: 8/.test(src22))
+      && /'deepseek-v4\.1-flash-1214':\s*\{\s*input: 2,\s*cacheRead: 0\.04,\s*output: 8/.test(src22)
+      && /'deepseek-v4\.1-flash':\s*\{\s*input: 2,\s*cacheRead: 0\.04,\s*output: 8/.test(src22)
+      && /'qwen4-max':\s*\{\s*input: 10,\s*cacheRead: 0\.5,\s*output: 30/.test(src22))
   ok('022 价目表带取价日（改价时响应里能看出来）',
-    src22.includes("MODEL_PRICE_VERIFIED_AT = '2026-11-15'"))
+    src22.includes("MODEL_PRICE_VERIFIED_AT = '2026-12-29'"))
   ok('022 三个纯函数都在，且被内部导出',
     ['function modelPriceOf(', 'function splitEstimateClasses(', 'function modelsWithPriceEstimate(']
       .every(name => src22.includes(name))

@@ -1336,6 +1336,32 @@ function fakeHost({ routes, profiles = {}, refs = {} }) {
 check('settingsPath 挖到 profile 的 baseURL/apiKeyEnv', readRouteProfile({ get: () => ({ providers: { a: { baseURL: 'https://x/v1', apiKeyEnv: 'A_KEY' } } }) }, { provider: 'a', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'a'] }), { baseURL: 'https://x/v1', apiKeyEnv: 'A_KEY' })
 check('settingsPath 只指到 providers 根时也按路由名再挖一层', readRouteProfile({ get: () => ({ providers: { a: { baseURL: 'https://y/v1' } } }) }, { provider: 'a', settingsNs: 'llm-pi-ai', settingsPath: ['providers'] }).baseURL, 'https://y/v1')
 check('没注册 settings 服务时不抛（老宿主）', readRouteProfile(undefined, { provider: 'a', settingsNs: 'llm-pi-ai', settingsPath: [] }), undefined)
+/* 2026-12-29：DSH 0.2.x 的 settings 服务只有 describe()（没有 get()），旧实现因此永远读不到 profile，
+ * 030 的本机模型排除对所有路由都失效。下面钉住真实形状：describe() → [{ ns, value }]。 */
+const describeOnly = {
+  describe: () => [
+    { ns: 'llm-pi-ai', value: { providers: {
+      'strata-local': { baseURL: 'http://127.0.0.1:8080/v1', headers: { authorization: 'Bearer local' } },
+      'deepseek-modlens': { baseURL: 'http://127.0.0.1:8787/v1', apiKeyEnv: 'QWEN_TOKEN_PLAN_CN_API_KEY' },
+    } } },
+    { ns: 'lan-box', value: { baseURL: 'http://192.168.1.20:11434/v1' } },
+  ],
+}
+check('030 describe() 形状：providers 字典路由读到 baseURL（无 apiKeyEnv）',
+  readRouteProfile(describeOnly, { provider: 'strata-local', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'strata-local'] }),
+  { baseURL: 'http://127.0.0.1:8080/v1', apiKeyEnv: undefined })
+check('030 describe() 形状：带 apiKeyEnv 的回环反代保留凭据引用',
+  readRouteProfile(describeOnly, { provider: 'deepseek-modlens', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'deepseek-modlens'] }),
+  { baseURL: 'http://127.0.0.1:8787/v1', apiKeyEnv: 'QWEN_TOKEN_PLAN_CN_API_KEY' })
+check('030 describe() 形状：独立 provider 行（settingsPath 空、ns 即行 id）也能读',
+  readRouteProfile(describeOnly, { provider: 'lan-box', settingsNs: 'lan-box', settingsPath: [] }),
+  { baseURL: 'http://192.168.1.20:11434/v1', apiKeyEnv: undefined })
+check('030 describe() 抛错 / 返回非数组 / 没有 get 与 describe → undefined 不抛',
+  [readRouteProfile({ describe: () => { throw new Error('boom') } }, { provider: 'a', settingsNs: 'llm-pi-ai', settingsPath: [] }),
+    readRouteProfile({ describe: () => null }, { provider: 'a', settingsNs: 'llm-pi-ai', settingsPath: [] }),
+    readRouteProfile({}, { provider: 'a', settingsNs: 'llm-pi-ai', settingsPath: [] }),
+    readRouteProfile({ describe: () => [] }, { provider: 'a', settingsNs: 'llm-pi-ai', settingsPath: [] })],
+  [undefined, undefined, undefined, undefined])
 check('Cookie 型源不认路由 Key（拿套餐 Key 当 Cookie 只会得到误导的错误卡）', credentialRefsFor(PRESETS['token-plan-console'], { apiKeyEnv: 'QWEN_TOKEN_PLAN_CN_API_KEY' }), ['BAILIAN_CONSOLE_COOKIE'])
 check('Bearer 型源优先用路由点名的引用名', credentialRefsFor(PRESETS['moonshot-balance'], { apiKeyEnv: 'MOONSHOT_CN_API_KEY' }), ['MOONSHOT_CN_API_KEY', 'MOONSHOT_API_KEY'])
 
@@ -4408,6 +4434,10 @@ function recursiveKeys(value, out = []) {
     { input: 0.8, cacheRead: 0.1, output: 2.7 })
   check('022 价目表：deepseek-v4.1-flash-1017 忙时价', modelPriceOf('deepseek-v4.1-flash-1017'),
     { input: 2, cacheRead: 0.04, output: 8 })
+  check('022 价目表：deepseek-v4.1-flash-1214 忙时价', modelPriceOf('deepseek-v4.1-flash-1214'),
+    { input: 2, cacheRead: 0.04, output: 8 })
+  check('022 价目表：qwen4-max 公开价（无忙闲价差）', modelPriceOf('qwen4-max'),
+    { input: 10, cacheRead: 0.5, output: 30 })
   check('022 未知模型 / 非字符串 / 空串 → null',
     [modelPriceOf('qwen4-max-preview'), modelPriceOf(null), modelPriceOf(''), modelPriceOf('__proto__')],
     [null, null, null, null])
@@ -4448,6 +4478,35 @@ function recursiveKeys(value, out = []) {
     two.every(item => item.estimate.tokens === Object.values(item.estimate.classes).reduce((sum, n) => sum + n, 0)))
   check('022 双行：分项顺序固定',
     Object.keys(two[1].estimate.classes), ['input', 'cacheRead', 'output', 'cacheWrite'])
+
+  /* 回归（2026-12-29）：账号实际还用了 deepseek-v4.1-flash-1214 与 qwen4-max，两行此前漏表——
+   * 它们被算进已用 Credits，却不出现在成本分子里，导致「只用 1017」的估算被严重稀释
+   * （本机 2026-12 账期实测只算出 18.10 亿，官方混合均值是 33.52 亿）。
+   * 补表后三行全可定价：ds 成本 100000×2 + 600000×0.04 + 50000×8 = 624000；
+   * 1214 同形同价 = 624000；qwen4-max 1000000×10 = 10000000；cost 合计 11248000，
+   * ypc = 11248；1017/1214 estimate = 80000×11248/0.832 = 1,081,538,462；
+   * qwen4-max = 80000×11248/10 = 89,984,000。 */
+  const row1214 = {
+    id: 'qwen/deepseek-v4.1-flash-1214', provider: 'qwen', model: 'deepseek-v4.1-flash-1214',
+    classes: {
+      input: { tokens: 100000 }, cacheRead: { tokens: 600000 },
+      output: { tokens: 50000 }, cacheWrite: { tokens: 0 },
+    },
+  }
+  const qwen4MaxRow = {
+    id: 'qwen/qwen4-max', provider: 'qwen', model: 'qwen4-max',
+    classes: {
+      input: { tokens: 1000000 }, cacheRead: { tokens: 0 },
+      output: { tokens: 0 }, cacheWrite: { tokens: 0 },
+    },
+  }
+  const mixed = modelsWithPriceEstimate([dsRow, row1214, qwen4MaxRow], USED, TOTAL)
+  check('022 补齐 1214 / qwen4-max 价目：1017 估算不再被漏表模型稀释',
+    mixed.map(item => item.estimate?.tokens), [1081538462, 1081538462, 89984000])
+  ok('022 补齐价目：每行 estimate 分项和严格等于 tokens',
+    mixed.every(item => item.estimate.tokens === Object.values(item.estimate.classes).reduce((sum, n) => sum + n, 0)))
+  check('022 补齐价目：1214 与 1017 同为忙时 2/0.04/8，估算相同',
+    mixed[0].estimate.tokens, mixed[1].estimate.tokens)
 
   const unknownRow = {
     id: 'qwen/qwen4-max-preview', provider: 'qwen', model: 'qwen4-max-preview',
@@ -4537,7 +4596,7 @@ function recursiveKeys(value, out = []) {
   ok('022 compose：未知价目行仍无 estimate',
     Object.hasOwn(composed.ratio.models[1], 'estimate') === false)
   check('022 compose：priceBasis 标明价目口径与取价日', composed.ratio.priceBasis,
-    { kind: 'list-price', verifiedAt: '2026-11-15', unit: 'CNY per million tokens' })
+    { kind: 'list-price', verifiedAt: '2026-12-29', unit: 'CNY per million tokens' })
   ok('022 compose：019 的 capacity 仍在（两套口径并存）',
     typeof composed.ratio.models[0].capacity.tokens === 'number')
 
@@ -4727,6 +4786,48 @@ function recursiveKeys(value, out = []) {
   __internals.resolveUsageLocalProviders(recordCfg, ctx)
   const card = buildInstanceCard(recordCfg)
   check('030 实例卡：跳过本机 provider 的账本行', [card.tokens, card.calls, card.items.map(item => item.provider)], [330, 1, ['qwen-token-plan-cn']])
+
+  // 真实 DSH 0.2.x 形状：settings 只有 describe()，providers 在 llm-pi-ai 分节的 value 里，
+  // 且同时存在「adapter 字典路由」（settingsPath ['providers', id]）与「独立 provider 行」（ns 即 id）。
+  // 这正是 2026-12-29 之前排除失效、截图里仍出现 strata-local 的场景。
+  const realSettings = {
+    describe: () => [
+      { ns: 'llm-pi-ai', value: { providers: {
+        'strata-local': { baseURL: 'http://127.0.0.1:8080/v1', headers: { authorization: 'Bearer local' } },
+        'deepseek-modlens': { baseURL: 'http://127.0.0.1:8787/v1', apiKeyEnv: 'QWEN_TOKEN_PLAN_CN_API_KEY' },
+        'qwen-token-plan-cn': { baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1', apiKeyEnv: 'QWEN_TOKEN_PLAN_CN_API_KEY' },
+      } } },
+      { ns: 'lan-box', value: { baseURL: 'http://192.168.1.20:11434/v1' } },
+    ],
+  }
+  const realRoutes = [{ id: 'strata-local' }, { id: 'deepseek-modlens' }, { id: 'qwen-token-plan-cn' }, { id: 'lan-box' }]
+  const realCtx = {
+    get(name) {
+      if (name === 'llm') {
+        return {
+          listProviders: () => realRoutes,
+          listConfigurableProviders: () => [
+            ...['strata-local', 'deepseek-modlens', 'qwen-token-plan-cn'].map(provider => ({
+              provider, settingsNs: 'llm-pi-ai', settingsPath: ['providers', provider],
+            })),
+            { provider: 'lan-box', settingsNs: 'lan-box', settingsPath: [] },
+          ],
+        }
+      }
+      if (name === 'settings') return realSettings
+      return undefined
+    },
+  }
+  check('030 describe() 宿主：readRouteTopology 读到字典路由与独立行',
+    [__internals.readRouteTopology(realCtx).profiles['strata-local']?.baseURL, __internals.readRouteTopology(realCtx).profiles['lan-box']?.baseURL],
+    ['http://127.0.0.1:8080/v1', 'http://192.168.1.20:11434/v1'])
+  check('030 describe() 宿主：本机/局域网路由被排除，回环反代与云端保留',
+    detectLocalProviders(__internals.readRouteTopology(realCtx)).map(item => item.id).sort(), ['lan-box', 'strata-local'])
+  resetInstanceState()
+  const realExcluded = __internals.resolveUsageLocalProviders({ usageExcludeLocal: true }, realCtx)
+  ok('030 describe() 宿主：resolveUsageLocalProviders 真正摘掉 strata-local',
+    realExcluded.has('strata-local') && !realExcluded.has('deepseek-modlens') && !realExcluded.has('qwen-token-plan-cn'))
+  resetInstanceState()
 }
 
 // 031 低风险性能改动：无变化不写索引 / 兜底扫描低频 / 超预算连续回填

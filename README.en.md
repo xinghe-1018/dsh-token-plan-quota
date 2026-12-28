@@ -270,6 +270,9 @@ conversation main area and keeps the sidebar; `Esc` or the `✕` in the title ro
   The excluded volume is disclosed in a footnote at the bottom of the usage screen ("N call(s) to local / LAN
   models … are not counted against your plan"); the index still keeps everything, so the filter is reversible.
   Cloud-plan reverse proxies on loopback (with `apiKeyEnv`, e.g. modlens) and anything uncertain stay counted.
+  Route profiles are read through the host `settings` service: DSH 0.2.x exposes only `describe()` (returning `[{ ns, value }]`,
+  with llm-pi-ai's `providers` inside `value`), while older hosts expose only `get(ns)`; both shapes are supported, because
+  failing to read `baseURL` silently disables local-model exclusion.
 - The data comes from the **host's own session events** (`sessionPersistence`), folded offline into a
   per-local-day index: the first run walks the existing sessions (measured here: 217 session directories, ~200 MB of
   logs, ~20 s to decode and fold), after which it syncs incrementally every 5 minutes, so the numbers are at most
@@ -342,7 +345,7 @@ conversation main area and keeps the sidebar; `Esc` or the `✕` in the title ro
   (`formatTokens(...)` plus the unit `tokens`) and then splits it into **input / cache hit / output**; a fourth
   "cache write" cell is appended only when that class capacity is > 0 - a zero simply omits the cell. The cells are
   rounded individually and still add up to the total.
-  Models with a published peak-hour price (qwen3.8-flash, deepseek-v4.1-flash-1017, deepseek-v4.1-flash) lead with the
+  Models with a published peak-hour price (qwen3.8-flash, deepseek-v4.1-flash-1017, deepseek-v4.1-flash-1214, deepseek-v4.1-flash, qwen4-max) lead with the
   022 "estimated from list prices" number and, since 026, the card label reads "Derived from measured usage"
   (`ratio.priceBasis` records the basis, its verification date and the unit); without a price the card falls back to
   the 019 share-derived `capacity`, and the two calibers never mix within one figure. Below the card there is no stack of caliber notes:
@@ -351,7 +354,8 @@ conversation main area and keeps the sidebar; `Esc` or the `✕` in the title ro
    estimate caliber, not with the 019 `capacity` fallback.
   With an older host, when no model yields a figure, or while credits are not ready, the whole block is not
   rendered; a 0 is never substituted.
-- **Estimated from list prices (022)**: for models with a published peak-hour price (qwen3.8-flash, deepseek-v4.1-flash-1017, deepseek-v4.1-flash) the picker leads with the tokens the whole cycle's credits would buy at that model alone: the row's list-price cost divided by this account's measured list-price cost per credit (`ratio.priceBasis` records the basis, its verification date and the unit). The 22:00-08:00 discount is already reflected in the used credits and is not applied again (027 wording), while models without a published price are not modelled; without an estimate every field falls back to 019, `capacity` stays, and both calibers coexist - the estimate is a reference, not an official reading. Since 026 the card label reads "Derived from measured usage"; the figure itself is unchanged.
+- **Estimated from list prices (022)**: for models with a published peak-hour price (qwen3.8-flash, deepseek-v4.1-flash-1017, deepseek-v4.1-flash-1214, deepseek-v4.1-flash, qwen4-max) the picker leads with the tokens the whole cycle's credits would buy at that model alone: the row's list-price cost divided by this account's measured list-price cost per credit (`ratio.priceBasis` records the basis, its verification date and the unit). The 22:00-08:00 discount is already reflected in the used credits and is not applied again (027 wording), while models without a published price are not modelled; without an estimate every field falls back to 019, `capacity` stays, and both calibers coexist - the estimate is a reference, not an official reading. Since 026 the card label reads "Derived from measured usage"; the figure itself is unchanged.
+  On 2026-12-29 the price table gained `deepseek-v4.1-flash-1214` (peak 2 / 0.04 / 8) and `qwen4-max` (10 / 0.5 / 30), and `priceBasis.verifiedAt` moved with it. Both rows were missing before: their tokens counted toward used credits but not toward the cost numerator, diluting the "1017 only" estimate (measured on this machine for 2026-12-01..29: 1.81 billion shown before, while the official blended average for 80,000 credits is 3.352 billion); after adding them the same local usage yields about 6.08 billion. The remaining gap (usage from other devices and the overnight discount) is within the estimation tolerance 022 already accepts.
 - 2D and 3D share **one linear scale function**: 3D only draws the same bar as an isometric SVG with three faces
   (top / front / side), fixed angle, no perspective and no foreshortening, so switching the view cannot make a bar
   look taller than its number.
@@ -688,7 +692,7 @@ see [`SECURITY.md`](https://github.com/xinghe-1018/dsh-token-plan-quota/blob/mai
 
 ```bash
 npm run check                       # all seven steps below
-node test/host.mjs                  # 1159 assertions, offline
+node test/host.mjs                  # 1171 assertions, offline
 node test/client.mjs                # 1472 assertions, fake React/DOM/fetch
 node test/guards.mjs                # 727 assertions: behaviour matrices of the gates themselves
 node scripts/check-manifest.mjs     # manifest self-check (installability, outbound hosts, license, zero deps)
@@ -698,7 +702,7 @@ node scripts/check-submission.mjs   # directory-submission entry self-check
 ```
 
 `check-docs` is not decoration: it takes the numbers written in these READMEs - "28 DEFAULTS keys, a 29-row
-config table, 8 sources, 8 declared outbound hosts, 1159/1472 tests plus 727 guards assertions" - and checks them against
+config table, 8 sources, 8 declared outbound hosts, 1171/1472 tests plus 727 guards assertions" - and checks them against
 the code and a real test run, so a drifting number turns CI red (verified with a deliberately broken copy that it does
 fail).
 

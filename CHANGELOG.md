@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **单模型换算被漏表模型严重稀释（2026-12-29 实机）**：换算卡「如果只用单个模型 deepseek-v4.1-flash-1017」显示 18.10 亿 tokens，而官方 80000 Credits 的混合均值是 33.52 亿——账号实际用了 1214（5.76 亿）与 qwen4-max（2.54 亿），这两行不在 `MODEL_PRICE_PER_MTOKENS` 里：它们的 tokens 计入已用 Credits，却不计入估算的成本分子，导致每 Credit 价目成本被压低近半。补入 `deepseek-v4.1-flash-1214`（忙时 2 / 0.04 / 8，2026-12-29 官网忙时页核实）与 `qwen4-max`（10 / 0.5 / 30，页面无忙闲价差），`MODEL_PRICE_VERIFIED_AT` 更新为 `2026-12-29`；未知模型（如 qwen4-max-preview）仍不估算。按本机 12-01–12-29 用量，1017 估算回到约 60.8 亿；回归测试钉住三行混合下的 `estimate.tokens` 与分项和。
+- **本机模型排除在 DSH 0.2.x 上静默失效（2026-12-29 实机）**：030 的路由 profile 只从 `settings.get(ns)` 读，而当前 DSH 的 `settings` 服务只有 `describe()`，旧代码永远拿不到 `baseURL`，`strata-local` 仍出现在换算卡模型行/选型 chips 里。现在兼容 `describe()`（`[{ ns, value }]`，沿 `settingsPath` 下钻 `providers` 字典，独立 provider 行同样可读）并保留 `get()` 老宿主路径；只取 `baseURL` / `apiKeyEnv`，不读取或输出 headers。补齐无 `get()` 的真实形状回归测试（字典路由、独立行、回环反代不误摘）。
+
 ## [0.6.6] - 2026-12-25
 
 ### Fixed
